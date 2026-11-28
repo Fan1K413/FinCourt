@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { Library, type Location } from "./Library";
 import { Impact } from "./Impact";
 import { Knowledge } from "./Knowledge";
+import { Lithium } from "./Lithium";
 import { Reviews } from "./Reviews";
 import { request, type Disclosure } from "./api";
 import "./styles.css";
@@ -12,6 +13,7 @@ const tabs = [
   { id: "reviews", label: "观点", title: "观点审查" },
   { id: "library", label: "资料", title: "资料库" },
   { id: "impact", label: "变化", title: "变化影响" },
+  { id: "lithium", label: "产业链", title: "产业链重审" },
   { id: "knowledge", label: "版本", title: "知识版本" },
 ] as const;
 type Tab = (typeof tabs)[number]["id"];
@@ -76,6 +78,7 @@ function App() {
         <div className="workspace-view" id="library" hidden={tab !== "library"}><Library documents={documents} location={location} visible={tab === "library"} onImport={updateData} /></div>
         <div className="workspace-view" id="impact" hidden={tab !== "impact"}><Impact mode={mode} revision={revision} onImport={updateData}
           onReview={(claim, run) => { setTarget({ claim, run }); navigate("reviews"); }} /></div>
+        <div className="workspace-view" id="lithium" hidden={tab !== "lithium"}><Lithium visible={tab === "lithium"} onImport={updateData} openCitation={openCitation} /></div>
         <div className="workspace-view" id="knowledge" hidden={tab !== "knowledge"}><Knowledge visible={tab === "knowledge"} openCitation={openCitation} /></div>
       </main>
     </>

@@ -1,6 +1,8 @@
 import hmac
 import os
 from contextlib import asynccontextmanager
+from datetime import date
+from typing import Annotated, Literal
 
 from fastapi import FastAPI, File, Form, Header, Query, UploadFile
 from fastapi.concurrency import run_in_threadpool
@@ -37,6 +39,7 @@ from .knowledge import (
     rollback,
     validate_patch,
 )
+from .lithium import case_view, import_stage
 from .mcp_tools import tool_history
 from .models import Cutoff, DocumentInput, Identifier, SourceKind
 from .nexent import run_live
@@ -197,6 +200,15 @@ def create_app(configuration: Settings | None = None) -> FastAPI:
     def change_impact(event_id: Identifier):
         with engine.connect() as connection:
             return get_impact(connection, event_id)
+
+    @app.get("/api/lithium-case")
+    def lithium_case(as_of: Annotated[date | None, Query(lt=date.max)] = None):
+        with engine.connect() as connection:
+            return case_view(connection, as_of)
+
+    @app.post("/api/lithium-case/{stage}")
+    def apply_lithium_stage(stage: Literal["signing", "termination", "clarification"]):
+        return import_stage(engine, config.storage_dir, stage)
 
     @app.post("/api/demo/correction")
     def demo_correction():

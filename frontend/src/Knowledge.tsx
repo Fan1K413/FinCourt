@@ -41,8 +41,9 @@ function AgreementRecord({ record, open }: { record: Agreement; open: (target: L
     <div className="agreement-facts">
       <dl className="amount-slip"><dt>备忘录上限</dt><dd>{formatDecimal(record.amount.value)} {record.amount.currency === "CNY" ? "元" : record.amount.currency}</dd></dl>
       <dl className="amount-slip"><dt>协议状态</dt><dd>尚未生效</dd></dl>
-      <dl className="amount-slip"><dt>生效条件</dt><dd>{record.conditions.map(condition => condition === "SIGN_AND_SEAL" ? "签字盖章" : "签署正式合同").join("、")}</dd></dl>
-      <dl className="amount-slip"><dt>已确认收入</dt><dd>{record.recognized_revenue ?? "未知"} <span className="meta">净额法</span></dd></dl>
+      <dl className="amount-slip"><dt>备忘录生效条件</dt><dd>{record.conditions.includes("SIGN_AND_SEAL") ? "双方签字盖章" : "未知"}</dd></dl>
+      <dl className="amount-slip"><dt>已确认收入</dt><dd>{record.recognized_revenue ?? "金额未披露"}</dd>
+        {record.conditions.includes("FORMAL_CONTRACT") && <p className="meta">签署正式合同后按净额法确认</p>}</dl>
     </div>
     <ul className="details-list excerpts">{record.citations.map(item => <li key={item.page + ":" + item.start}>
       <blockquote>{item.text}</blockquote>

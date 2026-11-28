@@ -119,21 +119,25 @@ jobs:
           from urllib.error import HTTPError
           from urllib.request import Request, urlopen
 
-          request = Request(
-              "http://127.0.0.1:8766/mcp",
-              data=json.dumps({
-                  "jsonrpc": "2.0", "id": 1, "method": "initialize",
-                  "params": {"protocolVersion": "2025-03-26", "capabilities": {},
-                             "clientInfo": {"name": "ci", "version": "1"}},
-              }).encode(),
-              headers={"Accept": "application/json, text/event-stream", "Content-Type": "application/json"},
-          )
-          with urlopen(request, timeout=5) as response:
+          body = json.dumps({
+              "jsonrpc": "2.0", "id": 1, "method": "initialize",
+              "params": {"protocolVersion": "2025-03-26", "capabilities": {},
+                         "clientInfo": {"name": "ci", "version": "1"}},
+          }).encode()
+
+          def initialize(host):
+              return Request(
+                  "http://127.0.0.1:8766/mcp",
+                  data=body,
+                  headers={"Accept": "application/json, text/event-stream",
+                           "Content-Type": "application/json", "Host": host},
+              )
+
+          with urlopen(initialize("127.0.0.1:8766"), timeout=5) as response:
               assert json.load(response)["result"]["serverInfo"]["name"] == "FinCourt"
 
-          request.add_header("Host", "invalid.example")
           try:
-              urlopen(request, timeout=5)
+              urlopen(initialize("invalid.example"), timeout=5)
           except HTTPError as error:
               assert error.code == 421
           else:

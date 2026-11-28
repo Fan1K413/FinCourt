@@ -18,7 +18,7 @@ flowchart LR
     UI["React 工作台"] --> API["FastAPI"]
     API --> Review["快照、证明与重审"]
     API --> Knowledge["补丁验证与版本事务"]
-    API -. "待真实联调" .-> Nexent["Nexent Northbound"]
+    API -. "单次真实审查已验证" .-> Nexent["Nexent Northbound"]
     Nexent -.-> MCP["受控 MCP 入口"]
     MCP --> Review
     MCP --> Knowledge
@@ -29,6 +29,7 @@ flowchart LR
 
 ## 来源和材料
 
+- [锂电项目公告清单](examples/lithium-joint-venture.json) 对应签署、终止和宁德时代说明。当前可从工作台「产业链」导入并回放。
 - [观典防务原快报与更正公告清单](examples/real-disclosures.json) 记录来源 URL、文件哈希、页码及核验候选。
 - [魅视科技协议清单](examples/agreement.json) 记录备忘录金额、阶段和收入确认条件的引用。
 - [星桥样例公司模拟资料](examples/simulated-disclosures.json) 包含模拟原披露、更正及正常业务进展。

@@ -1,0 +1,61 @@
+{
+  "id": "yongxing-catl-lithium-jv",
+  "title": "永兴材料 × 宁德时代碳酸锂合资项目",
+  "holdings": [
+    {"code": "002756", "name": "永兴材料", "weight_percent": 30},
+    {"code": "300750", "name": "宁德时代", "weight_percent": 25},
+    {"code": "600900", "name": "长江电力", "weight_percent": 45}
+  ],
+  "thesis": "永兴材料与宁德时代仍将按原合资协议推进碳酸锂项目。",
+  "documents": [
+    {
+      "event": "SIGNED",
+      "sha256": "084b6074f8d47d8832e24fe4af165288a31620e1738f1521de3a432c5df165ae",
+      "metadata": {
+        "id": "cninfo-1212289126",
+        "title": "永兴材料与宁德时代签署合资经营协议",
+        "subject": "002756",
+        "source_kind": "REAL",
+        "source_url": "https://static.cninfo.com.cn/finalpage/2022-01-27/1212289126.PDF",
+        "source_cluster": "cninfo-1212289126",
+        "disclosure_type": "AGREEMENT",
+        "published_date": "2022-01-27"
+      },
+      "page": 2,
+      "quote": "公司已与宁德时代签署《合资经营协议》",
+      "participants": ["002756", "300750"]
+    },
+    {
+      "event": "TERMINATED",
+      "sha256": "c2c64452268e28efec316bab48d0132ffaa0b6ad2d03396b38ac0bbd520f85f8",
+      "metadata": {
+        "id": "cninfo-1214539593",
+        "title": "永兴材料与宁德时代签署合资经营协议之终止协议",
+        "subject": "002756",
+        "source_kind": "REAL",
+        "source_url": "https://static.cninfo.com.cn/finalpage/2022-09-06/1214539593.PDF",
+        "source_cluster": "cninfo-1214539593",
+        "disclosure_type": "AGREEMENT",
+        "published_date": "2022-09-06"
+      },
+      "page": 2,
+      "quote": "公司已与宁德时代签署了《合资经营协议之终止协议》"
+    },
+    {
+      "event": "CLARIFICATION",
+      "sha256": "d02adf67ff54b06370651e9005a430a35d36177fdd8b729e49504bde0152df2b",
+      "metadata": {
+        "id": "cninfo-1214558041",
+        "title": "宁德时代说明与永兴材料合作终止及其他冶炼合作方",
+        "subject": "300750",
+        "source_kind": "REAL",
+        "source_url": "https://static.cninfo.com.cn/finalpage/2022-09-07/1214558041.PDF",
+        "source_cluster": "cninfo-1214558041",
+        "disclosure_type": "COMMENTARY",
+        "published_date": "2022-09-07"
+      },
+      "page": 2,
+      "quote": "且公司有多家碳酸锂冶炼产能合作方，不会\n因该事项的变动影响锂矿的开发进度。"
+    }
+  ]
+}

@@ -1,5 +1,16 @@
 # 开发记录
 
+## 2026-11-26 · 锂电产业链重审
+
+- 从巨潮资讯导入永兴材料的签署、终止公告和宁德时代的说明，校验原件 SHA-256 及引文页码。每次导入保存关系事件与日终审查记录，可按披露时点回放。
+- 首版按经核验的候选和确定性规则执行。终止前观点获支持，终止后被反驳，两家协议方占模拟组合的 55%。宁德时代的后续说明提供范围背景，合资关系状态维持终止。
+- 验证了 390 像素和桌面浏览器中的导入、重审、回放和原文高亮，以及既有财务观点更正流程。
+
+## 2026-11-26 · 产业链功能部署到 kr
+
+- 从本机部署包构建 ARM64 镜像 `fincourt-local:lithium-a8bb03a48740`。在隔离的 PostgreSQL 上从 `0005` 升级到 `0006`，导入三份已校验 SHA-256 的真实公告。签约日观点获支持，终止与说明披露后均为反驳，涉及模拟持仓 55%。旧应用的迁移兼容镜像通过 `0006` 启动迁移验证。
+- 校验生产 PostgreSQL 备份后切换 `fincourt-app`。公网首页、新前端资源、`/health` 和 `/api/lithium-case` 均返回 HTTP 200。生产库达到 `0006`，FinCourt 使用 `live` 模式。三份公告已放入服务器来源目录，工作台「产业链」从签署公告开始等待导入。[FinCourt 工作台](https://ict.cyming.top/)
+
 ## 2026-11-26 · P0 数据链路
 
 - 仓库原有内容为 README 和本地规格，无应用代码或依赖锁文件可复用。已建立 FastAPI、SQLAlchemy、Alembic、React 和 TypeScript 工程。
@@ -102,3 +113,21 @@
 - 根目录编排只运行 `fincourt-app` 和 `fincourt-postgresql`。Nexent 使用官方脚本独立安装。FinCourt 通过 HTTPS 调用其北向 API，并通过面板反向代理向 Nexent 提供 MCP。移除应用镜像中的 Nginx、Nexent SQL 和初始化脚本。沿用 FinCourt 的绑定目录和凭据。
 - 通过 Compose 规范、两服务结构、端口绑定和 12 段 Actions 脚本的语法检查。24 项 pytest、Ruff 和前端生产构建通过。随内嵌 Nexent 工作目录适配器移除了 2 个对应测试。实测凭据生成可重复运行并保留旧文件，MCP 初始化返回 HTTP 200，未知 Host 返回 HTTP 421。
 - 在编排目录设置环境变量后运行 `docker compose up -d`。本机缺少 Docker，镜像构建和双容器冒烟测试待 Actions 执行。还需通过独立 Nexent 与真实模型完成网页审查，核对 MCP 调用记录。[部署与联调步骤](deploy/README.md)
+
+## 2026-11-26 · 双容器实机部署
+
+- 在 Linux 服务器从 `2786317` 构建应用镜像。网络下载失败后，使用 49 个按 PyPI 官方 SHA-256 校验的锁定 wheel 离线构建。Compose 启动了两个健康容器，网页和 MCP 绑定回环地址。
+- 实测网页和 PostgreSQL 健康检查正常，Alembic 版本为 `0005`。MCP 初始化和拒绝错误 Host 的检查通过，MCP 进程可读证据，写入与访问可写挂载均被拒绝。
+- 首次 Actions 的镜像构建、PostgreSQL 启动和 fixture 更正重审通过。MCP 检查曾因复用 HTTP 请求而失败，本地已让两次检查各自创建请求，并在服务器验证通过。修复待推送，GHCR 新版和真实 Nexent 联调待完成。[首次 Actions 运行](https://github.com/Fan1K413/FinCourt/actions/runs/45792388036)
+
+## 2026-11-26 · ARM64 同机接入 Nexent
+
+- FinCourt 双容器和独立 Nexent v2.8.5 在 ARM64 主机运行。Nginx 在 Docker 私网桥上代理北向 HTTPS 和证据 MCP。FinCourt 仅在自身容器内信任该连接使用的 CA。
+- 实测北向 API Key 认证返回 HTTP 200，Nexent 能列出 FinCourt 的证据工具。模型通过独立的工具调用测试。租户内的私有审查 Agent 已绑定 `query_evidence` 和 `check_claim`。
+- FinCourt 健康检查显示 `live`。经用户确认，使用虚构公司快报和 2025 年 3 月 1 日截止范围执行了一次真实审查。运行 `run-3889d1715bf94c71bb2a2452cf899190` 返回 `SUCCEEDED` 和 `SUPPORTED`。已通过查询接口读回两条 MCP 工具记录及引用 `sample-revenue-original`。本次从审查 API 发起。网页交互验收待完成。[脱敏联调记录](integrations/nexent/README.md#实测记录)
+
+## 2026-11-26 · Nexent 网页子路径部署
+
+- 本机按 `/nexent` 编译 Nexent v2.8.5 前端。在 ARM64 服务器校验产物 SHA-256 后，用官方 Web 镜像组装 `nexent-web-local:v2.8.5-nexent`。回环端口试跑通过后，更新 Nexent 的 `NEXENT_WEB_IMAGE` 并重建 `nexent-web`。
+- 宝塔 Nginx 将 `/nexent` 原路径转发到 `127.0.0.1:3000`。公网 HTTPS 实测 `/nexent` 和 `/nexent/` 跳至 `/nexent/zh`，网页、JS、CSS、前端配置 API 及 FinCourt 首页均返回 HTTP 200。[Nexent 入口](https://ict.cyming.top/nexent)
+- 升级 Nexent 后需为对应版本构建 `/nexent` 前端镜像并重新选用。网页登录后的交互验收待完成。

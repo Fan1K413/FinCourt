@@ -1,6 +1,7 @@
 import json
 import urllib.request
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from urllib.parse import urlsplit
 
 from sqlalchemy import select
@@ -25,13 +26,20 @@ def demo_content(entry: dict, download: bool = False) -> tuple[bytes, str]:
     source_url = entry["metadata"]["source_url"]
     source_path = ROOT / "var" / "source" / Path(urlsplit(source_url).path).name.lower()
     if not source_path.is_file() and download:
-        # The two URLs are packaged with the source manifest. Uploads never fetch a supplied URL.
+        # Source URLs are packaged with the case manifests.
         with urllib.request.urlopen(source_url, timeout=25) as response:
             data = response.read(MAX_FILE + 1)
         if len(data) > MAX_FILE or sha256(data) != entry["sha256"]:
             raise DomainError("SOURCE_HASH", "下载的公告与来源清单不一致")
         source_path.parent.mkdir(parents=True, exist_ok=True)
-        source_path.write_bytes(data)
+        stream = NamedTemporaryFile(dir=source_path.parent, delete=False)
+        temporary = Path(stream.name)
+        try:
+            with stream:
+                stream.write(data)
+            temporary.replace(source_path)
+        finally:
+            temporary.unlink(missing_ok=True)
     if not source_path.is_file():
         raise DomainError("SOURCE_MISSING", f"未下载公告 {source_path.name}，请先运行 import-demo")
     data = source_path.read_bytes()

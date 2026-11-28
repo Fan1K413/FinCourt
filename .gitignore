@@ -20,3 +20,6 @@ docs/
 .claude/worktrees/
 /REVIEW_REPORT.md
 testimg/
+.codex-attachments/
+/examples/payment-review/
+/frontend/src/ContestDemo.tsx

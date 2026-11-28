@@ -30,6 +30,7 @@ def main():
             "seed-fixtures",
             "import-demo",
             "import-agreement",
+            "import-lithium",
             "demo",
             "serve",
             "test",
@@ -78,6 +79,15 @@ def main():
         return
 
     migrate(config, engine)
+    if args.command == "import-lithium":
+        from fincourt.lithium import import_stage
+
+        stage = {"initial": "signing", "correction": "termination", "all": "all"}[
+            args.stage or "all"
+        ]
+        case = import_stage(engine, config.storage_dir, stage)
+        for review in case["history"]:
+            print(f"{review['as_of']} · {review['event_type']} · {review['decision']}")
     if args.command == "import-agreement":
         from fincourt.agreement import import_agreement
 
