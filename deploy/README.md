@@ -34,7 +34,7 @@ docker compose pull fincourt-app
 docker compose up -d
 ```
 
-通过 Actions 测试的镜像发布到 GHCR 的 `main` 和 `sha-<完整提交 SHA>`。用 `FINCOURT_STACK_IMAGE` 指定镜像版本。[构建工作流](../.github/workflows/build.yml)
+Actions 分别在 AMD64 和 ARM64 上构建并测试镜像。GHCR 的 `main` 和 `sha-<完整提交 SHA>` 同时包含 `linux/amd64` 和 `linux/arm64`，Docker 拉取时自动选择当前主机的架构。用 `FINCOURT_STACK_IMAGE` 指定镜像版本。[构建工作流](../.github/workflows/build.yml)
 
 ## 数据与升级
 

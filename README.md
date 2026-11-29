@@ -84,4 +84,4 @@ pnpm --dir frontend install --frozen-lockfile --store-dir ../var/pnpm-store
 - [小样本评测报告](eval/REPORT.md)
 - [Nexent 真实联调说明](integrations/nexent/README.md)
 - 根目录的 [compose.yaml](compose.yaml) 可直接导入容器面板，只启动 FinCourt 和业务 PostgreSQL。Nexent 按官方方式独立部署，FinCourt 通过北向 API 接入。密码和密钥通过面板环境变量或 `.env` 提供。[部署步骤](deploy/README.md)
-- [GitHub Actions 构建](.github/workflows/build.yml) 在推送到 `main` 或提交 PR 时构建镜像，用 PostgreSQL 和 MCP 验证离线流程。`main` 推送通过检查后，将同一镜像发布到 GHCR。
+- [GitHub Actions 构建](.github/workflows/build.yml) 在推送到 `main` 或提交 PR 时分别构建 AMD64 和 ARM64 镜像，用 PostgreSQL 和 MCP 验证离线流程。`main` 推送通过两种架构的检查后，将双架构镜像发布到 GHCR。

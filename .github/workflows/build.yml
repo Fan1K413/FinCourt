@@ -37,12 +37,21 @@ jobs:
         run: python scripts/fincourt.py test
 
   image:
-    name: Docker build and smoke test
-    runs-on: ubuntu-24.04
+    name: Docker build and smoke test (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
     env:
       COMPOSE_ENV_FILES: var/compose.env
       FINCOURT_STACK_IMAGE: fincourt-stack-app:ci
+      IMAGE_ARCH: ${{ matrix.arch }}
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
         with:
@@ -74,6 +83,7 @@ jobs:
           docker build -f deploy/FinCourt.Dockerfile -t "$FINCOURT_STACK_IMAGE" \
             --build-arg "FINCOURT_IMAGE_SOURCE=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" \
             --build-arg "FINCOURT_IMAGE_REVISION=$GITHUB_SHA" .
+          test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$FINCOURT_STACK_IMAGE")" = "linux/$IMAGE_ARCH"
       - name: Start FinCourt with PostgreSQL
         run: docker compose up -d --wait --wait-timeout 90
       - name: Verify the FinCourt PostgreSQL database and application role
@@ -176,7 +186,7 @@ jobs:
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: fincourt-image
+          name: fincourt-image-${{ matrix.arch }}
           path: ${{ runner.temp }}/fincourt-image.tar.gz
           if-no-files-found: error
           compression-level: 0
@@ -184,7 +194,7 @@ jobs:
           overwrite: true
 
   publish:
-    name: Publish the tested image to GHCR
+    name: Publish the tested images to GHCR
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: [tests, image]
     runs-on: ubuntu-24.04
@@ -195,21 +205,29 @@ jobs:
     steps:
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          name: fincourt-image
+          pattern: fincourt-image-*
           path: ${{ runner.temp }}
-      - name: Push commit and main tags
+      - name: Publish the multi-architecture commit and main tags
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          docker image load -i "${RUNNER_TEMP}/fincourt-image.tar.gz"
           repository="ghcr.io/${GITHUB_REPOSITORY,,}"
           printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-          docker tag fincourt-stack-app:ci "$repository:sha-$GITHUB_SHA"
-          docker push "$repository:sha-$GITHUB_SHA"
+
+          commit_image="$repository:sha-$GITHUB_SHA"
+          for arch in amd64 arm64; do
+            docker image load -i "${RUNNER_TEMP}/fincourt-image-$arch/fincourt-image.tar.gz"
+            test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' fincourt-stack-app:ci)" = "linux/$arch"
+            docker tag fincourt-stack-app:ci "$commit_image-$arch"
+            docker push "$commit_image-$arch"
+          done
+
+          docker buildx imagetools create --tag "$commit_image" "$commit_image-amd64" "$commit_image-arm64"
+          docker buildx imagetools inspect --raw "$commit_image" | jq -e \
+            '[.manifests[].platform | "\(.os)/\(.architecture)"] | sort == ["linux/amd64", "linux/arm64"]'
 
           current_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')"
           if [[ "$GITHUB_SHA" == "$current_sha" ]]; then
-            docker tag fincourt-stack-app:ci "$repository:main"
-            docker push "$repository:main"
+            docker buildx imagetools create --tag "$repository:main" "$commit_image"
           fi
