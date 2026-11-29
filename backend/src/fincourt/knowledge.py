@@ -3,25 +3,19 @@ from pathlib import Path
 from typing import Annotated, Literal
 from uuid import uuid4
 
-from pydantic import Field, model_validator
+from pydantic import Field, TypeAdapter, model_validator
 from sqlalchemy import select
 from sqlalchemy.engine import Connection
 
 from . import schema_v1 as db
 from .database import ROOT
-from .documents import NUMBER, DomainError, annotate_page, digest, get_document, get_page, sha256
+from .documents import NUMBER, DomainError, digest, get_document, sha256
 from .models import Amount, Cutoff, Identifier, Input, utc_now
 from .schema_v5 import history, knowledge_state, ontology_patch, projection
+from .transfers import Reference, TransferPatch, project_transfer, verified_spans
 
 CONCEPT = "conditional_agreement"
 REGRESSION_CASES = ROOT / "examples" / "knowledge-regressions.json"
-
-
-class Reference(Input):
-    document_id: Identifier
-    version: Annotated[str, Field(min_length=1, max_length=64)]
-    page: Annotated[int, Field(ge=1, le=300)]
-    quote: Annotated[str, Field(min_length=3, max_length=120)]
 
 
 class TypeAddition(Input):
@@ -76,6 +70,10 @@ class PatchInput(Input):
     example: AgreementCase
 
 
+PatchCandidate = PatchInput | TransferPatch
+patch_candidate = TypeAdapter(PatchCandidate)
+
+
 def current_state(connection: Connection) -> dict:
     return dict(
         connection.execute(select(knowledge_state).where(knowledge_state.c.id == 1))
@@ -106,7 +104,7 @@ def get_patch(connection: Connection, patch_id: str) -> dict:
     return dict(row)
 
 
-def propose_patch(connection: Connection, candidate: PatchInput) -> dict:
+def propose_patch(connection: Connection, candidate: PatchCandidate) -> dict:
     state = current_state(connection)
     if state["active_release"] != candidate.base_release:
         raise DomainError("VERSION_CONFLICT", "补丁的基准版本已变化", 409)
@@ -136,26 +134,14 @@ def propose_patch(connection: Connection, candidate: PatchInput) -> dict:
     return get_patch(connection, identifier)
 
 
-def _extract_refs(connection: Connection, case: AgreementCase, storage: Path) -> list[dict]:
-    source = get_document(connection, case.amount_reference.document_id)
-    path = storage / source["sha256"]
-    if not path.is_file() or sha256(path.read_bytes()) != source["sha256"]:
-        raise DomainError("STORAGE_INTEGRITY", "协议原文件缺失或哈希不一致")
-    spans = []
-    for item in (case.amount_reference, case.stage_reference, case.recognition_reference):
-        page = get_page(connection, item.document_id, item.page, item.version)
-        if sha256(page["text"]) != page["sha256"]:
-            raise DomainError("INVALID_CITATION", "协议解析页校验失败")
-        spans.append(
-            annotate_page(item.document_id, item.version, item.page, page["text"], item.quote)
-        )
-    return spans
-
-
 def _validate_case(connection: Connection, case: AgreementCase, storage: Path):
     from decimal import Decimal
 
-    spans = _extract_refs(connection, case, storage)
+    spans = verified_spans(
+        connection,
+        storage,
+        (case.amount_reference, case.stage_reference, case.recognition_reference),
+    )
     ceiling, stage, recognition = [item["text"] for item in spans]
     quoted_values = {Decimal(item.replace(",", "")) for item in NUMBER.findall(ceiling)}
     if (
@@ -187,7 +173,14 @@ def _load_regressions():
 
 def fingerprints():
     module_dir = Path(__file__).parent
-    modules = ("knowledge.py", "documents.py", "models.py", "reviews.py", "expressions.py")
+    modules = (
+        "knowledge.py",
+        "documents.py",
+        "models.py",
+        "reviews.py",
+        "expressions.py",
+        "transfers.py",
+    )
     return {
         "code_hash": digest({name: sha256((module_dir / name).read_bytes()) for name in modules}),
         "test_hash": sha256(REGRESSION_CASES.read_bytes()),
@@ -223,7 +216,7 @@ def validate_patch(connection: Connection, patch_id: str, storage: Path) -> dict
             approval=None,
         )
     )
-    candidate = PatchInput.model_validate(patch["payload"])
+    candidate = patch_candidate.validate_python(patch["payload"])
     documents = list(
         connection.scalars(
             select(db.document.c.id)
@@ -236,13 +229,16 @@ def validate_patch(connection: Connection, patch_id: str, storage: Path) -> dict
     original_release = connection.scalar(
         select(db.release.c.manifest).where(db.release.c.id == patch["base_release"])
     )
-    baseline_has_concept = CONCEPT in original_release.get("concepts", {})
+    baseline_has_concept = candidate.operations[0].id in original_release.get("concepts", {})
     projected = None
     error = None
     try:
         if baseline_has_concept:
             raise DomainError("CONCEPT_EXISTS", "基准结构中已存在该类型")
-        projected = _validate_case(connection, candidate.example, storage)
+        if isinstance(candidate, TransferPatch):
+            projected = project_transfer(connection, storage, candidate.example)
+        else:
+            projected = _validate_case(connection, candidate.example, storage)
     except DomainError as problem:
         error = {"code": problem.code, "message": str(problem)}
     passed = error is None and bool(regressions) and all(case["passed"] for case in regressions)
@@ -350,14 +346,28 @@ def publish_patch(connection: Connection, patch_id: str, principal: str) -> dict
     manifest = {
         **baseline,
         "ontology": f"financial-disclosure-{identifier[:12]}",
-        "projection": f"conditional-agreement-{identifier[:12]}",
+        "projection": f"{concept['id'].replace('_', '-')}-{identifier[:12]}",
         "retrieval": f"public-time-agreement-{identifier[:12]}",
-        "concepts": {**baseline.get("concepts", {}), CONCEPT: concept},
+        "concepts": {**baseline.get("concepts", {}), concept["id"]: concept},
         "patch_id": patch_id,
         "data_revision": state["data_revision"],
     }
     connection.execute(db.release.insert().values(id=identifier, manifest=manifest))
     document_id = patch["payload"]["example"]["amount_reference"]["document_id"]
+    existing = (
+        connection.execute(
+            select(projection.c.document_id, projection.c.value).where(
+                projection.c.release_id == patch["base_release"],
+                projection.c.document_id != document_id,
+            )
+        )
+        .mappings()
+        .all()
+    )
+    if existing:
+        connection.execute(
+            projection.insert(), [dict(row, release_id=identifier) for row in existing]
+        )
     connection.execute(
         projection.insert().values(
             release_id=identifier,

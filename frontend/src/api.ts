@@ -1,7 +1,7 @@
-export async function request<T>(path: string, data?: unknown): Promise<T> {
+export async function request<T>(path: string, data?: unknown, headers?: Record<string, string>): Promise<T> {
   const result = await fetch(path, data === undefined ? undefined : {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...headers },
     body: JSON.stringify(data),
   });
   if (!result.ok) {

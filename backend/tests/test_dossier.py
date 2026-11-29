@@ -1,0 +1,191 @@
+import json
+
+import httpx
+from fastapi.testclient import TestClient
+from fincourt import dossier, lithium
+from fincourt.api import create_app
+from fincourt.database import Settings
+from fincourt.dossier_execution import request_submission
+from fincourt.mcp_tools import create_mcp
+from mcp.shared.memory import create_connected_server_and_client_session
+
+
+def arrange_case(monkeypatch):
+    manifest = lithium.load_case()
+    for entry in manifest["documents"]:
+        pages = {entry["page"]: [entry["quote"]]}
+        for page, quote in dossier.QUOTES.get(entry["event"], {}).values():
+            pages.setdefault(page, []).append(quote)
+        entry["metadata"]["source_kind"] = "SIMULATED"
+        entry["text"] = "\f".join(
+            "\n".join(pages.get(number, ["Cover"])) for number in range(1, max(pages) + 1)
+        )
+    monkeypatch.setattr(lithium, "load_case", lambda: manifest)
+
+
+def open_case(client, portfolio="materials"):
+    response = client.post(
+        "/api/lithium-dossiers", json={"portfolio_id": portfolio, "rationale": "跟踪合资规划进展"}
+    )
+    assert response.status_code == 201, response.text
+    return f"/api/lithium-dossiers/{response.json()['id']}"
+
+
+def run(client, path, kind, **inputs):
+    response = client.post(path + "/runs", json={"kind": kind, **inputs})
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def import_stage(client, stage):
+    response = client.post("/api/lithium-case/" + stage)
+    assert response.status_code == 200, response.text
+
+
+def test_dossier_preserves_review_and_replays_same_inputs_after_knowledge_release(
+    workspace, monkeypatch
+):
+    _, _, client = workspace
+    arrange_case(monkeypatch)
+    monkeypatch.setenv("FINCOURT_ADMIN_TOKEN", "dossier-maintainer")
+    path = open_case(client)
+    alternate = open_case(client, "balanced")
+
+    import_stage(client, "signing")
+    signed = run(client, path, "review")
+    assert signed["mode"] == "fixture"
+    assert signed["result"]["decision"] == "SUPPORTED"
+    assert signed["result"]["capacity"]["planned"]["value"] == "5 万吨/年"
+    early = client.post(path + "/runs", json={"kind": "question", "question": "股权款到账了吗？"})
+    assert early.status_code == 409
+
+    import_stage(client, "termination")
+    terminated = run(client, path, "review")
+    assert terminated["result"]["decision"] == "REFUTED"
+    assert terminated["snapshot"]["review"]["affected_weight_percent"] == 55
+    assert run(client, alternate, "review")["snapshot"]["review"]["affected_weight_percent"] == 35
+    assert terminated["result"]["transfer"] is None
+    answer = run(client, path, "question", question="约定的 787.03 万元是否到账？")
+    assert answer["result"]["decision"] == "INSUFFICIENT"
+    assert answer["result"]["transfer"]["consideration"]["amount"]["value"] == "787.03"
+    assert [span["page"] for span in answer["result"]["transfer"]["citations"]] == [2, 2, 3]
+    patch = "/api/ontology-patches/" + answer["result"]["patch_id"]
+    checks = client.post(patch + "/validate").json()
+    assert checks["status"] == "READY_FOR_REVIEW", checks
+    assert all(item["passed"] for item in checks["validation"]["checks"])
+    assert client.post(patch + "/approve").status_code == 403
+    headers = {"Authorization": "Bearer dossier-maintainer"}
+    assert client.post(patch + "/approve", headers=headers).json()["status"] == "APPROVED"
+    published = client.post(patch + "/publish", headers=headers).json()
+    assert published["status"] == "PUBLISHED"
+
+    replayed = run(client, path, "replay", comparison_id=terminated["id"])
+    assert replayed["snapshot"] == terminated["snapshot"]
+    assert replayed["release_id"] == published["published_release"]
+    assert replayed["release_id"] != terminated["release_id"]
+    assert replayed["result"]["transfer"]["closing"]["status"] == "UNVERIFIED"
+    assert replayed["result"]["transfer"]["payment"]["status"] == "UNVERIFIED"
+
+    import_stage(client, "clarification")
+    final = run(client, path, "review")
+    assert final["result"]["clarification"]["speaker"] == "宁德时代"
+    assert final["result"]["decision"] == "REFUTED"
+    assert final["result"]["transfer"] == replayed["result"]["transfer"]
+    historical = client.get(path + "/runs/" + signed["id"]).json()
+    assert historical == signed
+    assert client.get(alternate + "/runs/" + signed["id"]).status_code == 404
+    report = client.get(path + "/runs/" + final["id"] + "/report")
+    assert report.status_code == 200
+    for marker in (
+        "2022-09-07",
+        final["release_id"],
+        "787.03",
+        "交割待核实",
+        "到账待核实",
+        "补充说明主体：宁德时代",
+    ):
+        assert marker in report.text
+
+
+def test_live_dossier_requires_actual_tool_calls_and_source_bound_candidate(workspace, monkeypatch):
+    config, engine, _ = workspace
+    arrange_case(monkeypatch)
+    monkeypatch.setenv("FINCOURT_NEXENT_BASE_URL", "https://nexent.example")
+    monkeypatch.setenv("FINCOURT_NEXENT_API_TOKEN", "mock-wire-only")
+    monkeypatch.setenv("FINCOURT_NEXENT_AGENT_NAME", "fincourt")
+    monkeypatch.setenv("FINCOURT_NEXENT_RELEASE", "test")
+    monkeypatch.setenv("FINCOURT_MCP_SECRET", "z" * 32)
+    server = create_mcp(config, b"z" * 32, engine)
+    invoked = []
+
+    async def exchange(agent_config, run_id, query, context, response_model):
+        async with create_connected_server_and_client_session(server) as session:
+            citation_result = await session.call_tool(
+                "query_dossier_evidence", {"context": context}
+            )
+            assert not citation_result.isError
+            evidence = json.loads(citation_result.content[0].text)["evidence"]
+            decision = "REFUTED"
+            if "submit_transfer_candidate" in query:
+                args = {
+                    "context": context,
+                    "consideration": "consideration",
+                    "closing": "closing",
+                    "payment": "payment",
+                    "amount": {"value": "7870300", "unit": "yuan", "currency": "CNY"},
+                }
+                rejected = await session.call_tool(
+                    "submit_transfer_candidate", {**args, "payment": "clarification"}
+                )
+                assert rejected.isError
+                accepted = await session.call_tool("submit_transfer_candidate", args)
+                assert not accepted.isError
+                decision = "INSUFFICIENT"
+            invoked.append(run_id)
+
+            def wire(request):
+                assert request.url.path == "/nb/v1/chat/run"
+                assert json.loads(request.content)["metadata"]["fincourt_context"] == context
+                answer = {
+                    "decision": decision,
+                    "evidence_ids": [span["id"] for span in evidence.values()],
+                }
+                event = json.dumps({"type": "final_answer", "content": json.dumps(answer)})
+                return httpx.Response(
+                    200, headers={"Content-Type": "text/event-stream"}, text=f"data: {event}\n\n"
+                )
+
+            return await request_submission(
+                agent_config, run_id, query, context, response_model, httpx.MockTransport(wire)
+            )
+
+    monkeypatch.setattr("fincourt.dossier_execution.request_submission", exchange)
+    with TestClient(
+        create_app(Settings(config.database_url, config.storage_dir, "live"))
+    ) as client:
+        path = open_case(client)
+        import_stage(client, "termination")
+        terminated = run(client, path, "review")
+        assert terminated["status"] == "SUCCEEDED", terminated
+        result = run(client, path, "question", question="这笔款到账了吗？")
+        assert result["status"] == "SUCCEEDED", result
+        assert result["mode"] == "live"
+        assert result["result"]["execution_config"] == "Nexent/test:fincourt"
+        assert {item["tool"] for item in result["tool_calls"]} == {
+            "query_dossier_evidence",
+            "submit_transfer_candidate",
+        }
+        assert invoked == [terminated["id"], result["id"]]
+
+        async def no_tools(*args):
+            model = args[-1]
+            return model(decision="INSUFFICIENT", evidence_ids=["invented"])
+
+        monkeypatch.setattr("fincourt.dossier_execution.request_submission", no_tools)
+        failed = run(client, path, "question", question="转让价已支付？")
+        assert failed["status"] == "FAILED"
+        assert failed["result"]["code"] == "NEXENT_VALIDATION"
+        monkeypatch.delenv("FINCOURT_NEXENT_API_TOKEN")
+        unavailable = client.post(path + "/runs", json={"kind": "review"})
+        assert unavailable.status_code == 503
+        assert unavailable.json()["detail"]["code"] == "NEXENT_CONFIGURATION_MISSING"

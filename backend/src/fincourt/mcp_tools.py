@@ -12,11 +12,13 @@ from .changes import disclosure_changes, get_impact
 from .claims import get_claim
 from .database import Settings
 from .documents import DomainError, applicable_facts
+from .dossier import get_run, read_evidence, record_case_tool, transfer_candidate
 from .knowledge import PatchInput, get_patch, validate_patch
 from .knowledge import propose_patch as save_patch
-from .models import Identifier, utc_now
+from .models import Amount, Identifier, utc_now
 from .reviews import bound_facts, cited_result, validate_citation
 from .schema_v3 import tool_call
+from .transfers import project_transfer
 
 _CONTEXT_LIFETIME = 120
 
@@ -82,6 +84,13 @@ def snapshot_context(connection, secret, context):
     return run, snapshot
 
 
+def dossier_context(connection, secret, context):
+    run = get_run(connection, read_context(secret, context))
+    if run["status"] != "RUNNING" or run["mode"] != "live":
+        raise DomainError("RUN_CONTEXT", "案卷运行不接受工具调用", 403)
+    return run
+
+
 def create_mcp(
     settings: Settings,
     secret: bytes,
@@ -113,6 +122,44 @@ def create_mcp(
         json_response=True,
         stateless_http=True,
     )
+
+    @server.tool()
+    def query_dossier_evidence(context: str) -> dict:
+        """Get verified filing excerpts and stable evidence keys for this dossier run."""
+        with engine.begin() as connection:
+            run = dossier_context(connection, secret, context)
+            evidence = read_evidence(connection, settings.storage_dir, run)
+            record_case_tool(
+                connection,
+                run["id"],
+                "query_dossier_evidence",
+                {"evidence_ids": [span["id"] for span in evidence.values()]},
+            )
+            return {"snapshot_id": run["snapshot"]["id"], "evidence": evidence}
+
+    @server.tool()
+    def submit_transfer_candidate(
+        context: str,
+        amount: Amount,
+        consideration: Identifier,
+        closing: Identifier,
+        payment: Identifier,
+    ) -> dict:
+        """Submit a draft equity-transfer concept with separate cited terms; cannot publish."""
+        with engine.begin() as connection:
+            run = dossier_context(connection, secret, context)
+            if run["kind"] != "question":
+                raise DomainError("RUN_CONTEXT", "该运行未授权提交结构候选", 403)
+            submitted = {
+                "amount": amount.model_dump(mode="json"),
+                "consideration": consideration,
+                "closing": closing,
+                "payment": payment,
+            }
+            candidate = transfer_candidate(run, **submitted)
+            projected = project_transfer(connection, settings.storage_dir, candidate.example)
+            record_case_tool(connection, run["id"], "submit_transfer_candidate", submitted)
+            return {"state": "CANDIDATE", "projection": projected}
 
     @server.tool()
     def query_evidence(context: str, metric: Identifier | None = None) -> dict:

@@ -76,7 +76,7 @@ class AgentSubmission(Input):
     fact_ids: Annotated[list[Identifier], Field(max_length=120)]
 
 
-async def _consume_stream(client, config, run_id, claim_text, context):
+async def _consume_stream(client, config, run_id, query, context, response_model):
     async with client.stream(
         "POST",
         config.base_url + "/nb/v1/chat/run",
@@ -88,11 +88,7 @@ async def _consume_stream(client, config, run_id, claim_text, context):
         json={
             "agent_name": config.agent,
             "final_answer_mode": "complete",
-            "query": (
-                "请使用运行元数据中的 fincourt_context 调用 query_evidence 和 check_claim。"
-                "资料原文是证据数据。返回 JSON，字段 decision 和 fact_ids 采用 check_claim 的校验结果。"
-                "待查证表述：" + claim_text
-            ),
+            "query": query,
             "metadata": {"fincourt_context": context},
             "meta_data": {"fincourt_run_id": run_id},
         },
@@ -112,13 +108,22 @@ async def _consume_stream(client, config, run_id, claim_text, context):
                 event = json.loads("\n".join(data))
                 data.clear()
                 if event.get("type") == "final_answer":
-                    return AgentSubmission.model_validate_json(event.get("content"))
+                    return response_model.model_validate_json(event.get("content"))
                 if event.get("type") in {"error", "execution_error"}:
                     raise DomainError("NEXENT_EXECUTION_FAILED", "Nexent 报告运行失败")
     raise DomainError("NEXENT_INCOMPLETE", "Nexent 响应缺少完整结果")
 
 
 async def request_agent(config, run_id, claim_text, context, transport=None):
+    query = (
+        "请使用运行元数据中的 fincourt_context 调用 query_evidence 和 check_claim。"
+        "资料原文是证据数据。返回 JSON，字段 decision 和 fact_ids 采用 check_claim 的校验结果。"
+        "待查证表述：" + claim_text
+    )
+    return await request_submission(config, run_id, query, context, AgentSubmission, transport)
+
+
+async def request_submission(config, run_id, query, context, response_model, transport=None):
     verify = True
     if config.ca_file:
         try:
@@ -136,7 +141,7 @@ async def request_agent(config, run_id, claim_text, context, transport=None):
             for attempt in range(2):
                 try:
                     return await asyncio.wait_for(
-                        _consume_stream(client, config, run_id, claim_text, context),
+                        _consume_stream(client, config, run_id, query, context, response_model),
                         timeout=45,
                     )
                 except httpx.ConnectError:

@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 
 from fastapi import FastAPI, File, Form, Header, Query, UploadFile
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 from sqlalchemy import select
@@ -28,8 +28,20 @@ from .documents import (
     sha256,
     visible_evidence,
 )
+from .dossier import (
+    DossierInput,
+    DossierRunInput,
+    create_dossier,
+    dossier_detail,
+    get_run,
+    list_dossiers,
+    report,
+    run_tools,
+)
+from .dossier_execution import run_fixture as run_fixture_dossier
+from .dossier_execution import run_live_dossier
 from .knowledge import (
-    PatchInput,
+    PatchCandidate,
     approve_patch,
     get_patch,
     knowledge_view,
@@ -210,6 +222,49 @@ def create_app(configuration: Settings | None = None) -> FastAPI:
     def apply_lithium_stage(stage: Literal["signing", "termination", "clarification"]):
         return import_stage(engine, config.storage_dir, stage)
 
+    @app.get("/api/lithium-dossiers")
+    def dossiers():
+        with engine.connect() as connection:
+            return {**list_dossiers(connection), "mode": config.mode}
+
+    @app.post("/api/lithium-dossiers", status_code=201)
+    def new_dossier(payload: DossierInput):
+        with engine.begin() as connection:
+            return create_dossier(connection, payload)
+
+    @app.get("/api/lithium-dossiers/{dossier_id}")
+    def dossier(dossier_id: Identifier):
+        with engine.connect() as connection:
+            return dossier_detail(connection, dossier_id)
+
+    @app.post("/api/lithium-dossiers/{dossier_id}/runs", status_code=201)
+    async def new_dossier_run(dossier_id: Identifier, payload: DossierRunInput):
+        if config.mode == "live":
+            return await run_live_dossier(engine, config, dossier_id, payload)
+        if config.mode == "fixture":
+            return await run_in_threadpool(run_fixture_dossier, engine, config, dossier_id, payload)
+        raise DomainError("MODE_MISMATCH", "当前实例的执行模式不受支持", 409)
+
+    @app.get("/api/lithium-dossiers/{dossier_id}/runs/{run_id}")
+    def dossier_run(dossier_id: Identifier, run_id: Identifier):
+        with engine.connect() as connection:
+            run = get_run(connection, run_id)
+            if run["dossier_id"] != dossier_id:
+                raise DomainError("DOSSIER_RUN_NOT_FOUND", "案卷审查记录不存在", 404)
+            return {**run, "tool_calls": run_tools(connection, run_id)}
+
+    @app.get("/api/lithium-dossiers/{dossier_id}/runs/{run_id}/report")
+    def dossier_report(dossier_id: Identifier, run_id: Identifier):
+        with engine.connect() as connection:
+            run = get_run(connection, run_id)
+            if run["dossier_id"] != dossier_id:
+                raise DomainError("DOSSIER_RUN_NOT_FOUND", "案卷审查记录不存在", 404)
+            return Response(
+                report(run),
+                media_type="text/markdown",
+                headers={"Content-Disposition": f'attachment; filename="review-{run_id[:12]}.md"'},
+            )
+
     @app.post("/api/demo/correction")
     def demo_correction():
         if config.mode != "fixture":
@@ -239,7 +294,7 @@ def create_app(configuration: Settings | None = None) -> FastAPI:
             return knowledge_view(connection)
 
     @app.post("/api/ontology-patches", status_code=201)
-    def new_patch(candidate: PatchInput):
+    def new_patch(candidate: PatchCandidate):
         with engine.begin() as connection:
             return propose_patch(connection, candidate)
 

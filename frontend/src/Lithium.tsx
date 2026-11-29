@@ -1,70 +1,118 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { decisions, request, type Decision } from "./api";
 import type { Location } from "./Library";
+import { EvidenceLink, TransferRecord, type EvidenceSpan, type TransferProjection } from "./TransferRecord";
 
-type EventType = "SIGNED" | "TERMINATED" | "CLARIFICATION";
 type Stage = "signing" | "termination" | "clarification";
-interface RelationEvent {
-  event_type: EventType;
-  published_date: string;
-  title: string;
-  citation: { id: string; document_id: string; parse_version: string; page: number; start: number; end: number; text: string };
-}
-interface CaseResult {
-  id: string;
-  as_of: string;
-  events: RelationEvent[];
-  relationship_state: "SIGNED" | "TERMINATED" | null;
-  holdings: { code: string; name: string; weight_percent: number; related: boolean }[];
-  related_weight_percent: number;
-  affected_weight_percent: number;
-  review: { thesis: string; decision: Decision; previous_decision: Decision | null; evidence_id: string | null };
-}
-interface CaseView {
+type Kind = "review" | "question" | "replay";
+interface CaseStatus {
   title: string;
   next_stage: Stage | null;
-  history: { id: string; as_of: string; decision: Decision; event_type: EventType }[];
-  result: CaseResult | null;
+  history: { as_of: string; event_type: string }[];
+}
+interface DossierEntry { id: string; portfolio_id: string; rationale: string }
+interface RunResult {
+  decision: Decision;
+  reason: string;
+  capacity: {
+    planned: { value: string; citation: EvidenceSpan };
+    actual: { status: string; citation: EvidenceSpan | null };
+  };
+  transfer: TransferProjection | null;
+  clarification: { speaker: string; citation: EvidenceSpan } | null;
+  execution_config?: string;
+}
+interface Run {
+  id: string;
+  kind: Kind;
+  status: "RUNNING" | "SUCCEEDED" | "FAILED" | "CANCELLED";
+  mode: "fixture" | "live";
+  cutoff: string;
+  release_id: string;
+  question: string | null;
+  comparison_id: string | null;
+  snapshot: {
+    id: string;
+    portfolio: string;
+    review: {
+      holdings: { code: string; name: string; weight_percent: number; related: boolean }[];
+      affected_weight_percent: number;
+      related_weight_percent: number;
+      relationship_state: "SIGNED" | "TERMINATED";
+      review: { thesis: string; previous_decision: Decision | null; evidence_id: string };
+      events: { title: string; citation: EvidenceSpan }[];
+    };
+  };
+  result: RunResult | { message: string } | null;
+  tool_calls?: { id: string; tool: string }[];
+}
+interface Patch {
+  id: string;
+  status: "DRAFT" | "READY_FOR_REVIEW" | "APPROVED" | "PUBLISHED" | "VALIDATION_FAILED" | "REJECTED";
+  validation: {
+    checks: { id: string; passed: boolean }[];
+    new_case_error: { message: string } | null;
+  } | null;
+}
+interface DossierView extends DossierEntry {
+  runs: Run[];
+  patch: Patch | null;
+  active_release: string;
+}
+interface Dossiers {
+  portfolios: { id: string; name: string }[];
+  dossiers: DossierEntry[];
+  mode: "fixture" | "live";
 }
 
-const eventLabels: Record<EventType, string> = {
-  SIGNED: "签署合资协议", TERMINATED: "签署终止协议", CLARIFICATION: "说明影响范围",
-};
+const endpoint = "/api/lithium-dossiers";
+const sourceEndpoint = "/api/lithium-case";
 const stageLabels: Record<Stage, string> = {
-  signing: "导入签署公告", termination: "导入终止公告并重审", clarification: "导入宁德时代说明",
+  signing: "导入签署公告",
+  termination: "导入终止公告并重审",
+  clarification: "导入宁德时代说明",
 };
-const endpoint = "/api/lithium-case";
+const runLabels: Record<Kind, string> = { review: "公告重审", question: "股权转让追问", replay: "同资料复跑" };
+const patchLabels: Record<Patch["status"], string> = {
+  DRAFT: "草稿", READY_FOR_REVIEW: "待审批", APPROVED: "已批准", PUBLISHED: "已发布",
+  VALIDATION_FAILED: "验证失败", REJECTED: "已拒绝",
+};
 
 export function Lithium({ visible, openCitation, onImport }: {
   visible: boolean;
   openCitation: (target: Location) => void;
   onImport: () => void;
 }) {
-  const [view, setView] = useState<CaseView | null>(null);
+  const [sources, setSources] = useState<CaseStatus | null>(null);
+  const [overview, setOverview] = useState<Dossiers | null>(null);
+  const [view, setView] = useState<DossierView | null>(null);
+  const [selected, setSelected] = useState<Run | null>(null);
+  const [portfolio, setPortfolio] = useState("materials");
+  const [rationale, setRationale] = useState("");
+  const [question, setQuestion] = useState("约定的 787.03 万元股权转让款是否已经到账？");
+  const [token, setToken] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
-    if (!visible) return;
-    let active = true;
-    (async () => {
-      try {
-        const next = await request<CaseView>(endpoint);
-        if (active) setView(current => current ?? next);
-      } catch (problem) {
-        if (active) setError((problem as Error).message);
-      }
-    })();
-    return () => { active = false; };
-  }, [visible]);
+  const refresh = useCallback(async (id?: string) => {
+    const [caseStatus, next] = await Promise.all([
+      request<CaseStatus>(sourceEndpoint), request<Dossiers>(endpoint),
+    ]);
+    setSources(caseStatus);
+    setOverview(next);
+    const active = id ?? next.dossiers[0]?.id;
+    if (active) setView(await request<DossierView>(endpoint + "/" + active));
+  }, []);
 
-  async function load(path: string, stage?: Stage) {
+  useEffect(() => {
+    if (visible) refresh(view?.id).catch(problem => setError(problem.message));
+  }, [visible, refresh, view?.id]);
+
+  async function perform(action: () => Promise<void>) {
     setBusy(true);
     setError("");
     try {
-      const next = await request<CaseView>(path, stage ? {} : undefined);
-      setView(next);
-      if (stage) onImport();
+      await action();
     } catch (problem) {
       setError((problem as Error).message);
     } finally {
@@ -72,88 +120,178 @@ export function Lithium({ visible, openCitation, onImport }: {
     }
   }
 
-  function cite({ citation }: RelationEvent) {
-    openCitation({
-      document: citation.document_id, version: citation.parse_version, page: citation.page,
-      start: citation.start, end: citation.end,
-    });
+  const path = view && endpoint + "/" + view.id;
+  const run = selected ?? view?.runs.at(-1);
+  const result = run?.result && "decision" in run.result ? run.result : null;
+  const patch = view?.patch;
+  const latestReview = [...(view?.runs ?? [])].reverse().find(item => item.kind === "review" && item.status === "SUCCEEDED");
+  const original = run?.comparison_id && view?.runs.find(item => item.id === run.comparison_id);
+  const stage = sources?.next_stage;
+  const cutoff = sources?.history.at(-1)?.as_of;
+  const canReview = Boolean(view && cutoff);
+  const canQuestion = Boolean(view && sources?.history.some(item => item.event_type === "TERMINATED"));
+  const evidence = run?.snapshot.review.events.find(item => item.citation.id === run.snapshot.review.review.evidence_id);
+
+  async function start(body: { kind: Kind; as_of?: string; question?: string; comparison_id?: string }) {
+    if (!path || !view) return;
+    const latest = await request<Run>(path + "/runs", body);
+    setSelected(latest);
+    setView(await request<DossierView>(path));
   }
 
-  const stage = view?.next_stage;
-  const result = view?.result;
-  const latest = view?.history.at(-1);
-  const historical = Boolean(result && latest && latest.as_of !== result.as_of);
-  const evidence = result?.events.find(event => event.citation.id === result.review.evidence_id);
+  async function importStage(next: Stage) {
+    const updated = await request<CaseStatus>(sourceEndpoint + "/" + next, {});
+    setSources(updated);
+    onImport();
+    const date = updated.history.at(-1)?.as_of;
+    if (date) await start({ kind: "review", as_of: date });
+  }
+
+  async function changePatch(action: "validate" | "approve" | "publish") {
+    if (!patch || !path) return;
+    await request("/api/ontology-patches/" + patch.id + "/" + action, {},
+      action === "validate" ? undefined : { Authorization: "Bearer " + token });
+    setView(await request<DossierView>(path));
+  }
 
   return <>
     <div className="section-title">
-      <h1>产业链重审</h1>
-      {stage && <button className="section-action" disabled={busy}
-        onClick={() => load(endpoint + "/" + stage, stage)}>{busy ? "处理中…" : stageLabels[stage]}</button>}
-      {error && !view && <button className="secondary" disabled={busy} onClick={() => load(endpoint)}>重试</button>}
+      <h1>产业链案卷</h1>
+      {overview && <span className="meta">{overview.mode === "live" ? "Nexent" : "离线 Fixture"}</span>}
     </div>
     {error && <p className="error" role="alert">{error}</p>}
-    <div className="split">
-      <section className="rail">
-        <div className="rail-heading"><h2>历史回放</h2></div>
-        {!view?.history.length && <p className="empty">暂无审查记录</p>}
-        <ul className="record-list">{view?.history.map(item => <li key={item.id}>
-          <button className="record" aria-pressed={item.as_of === result?.as_of} disabled={busy}
-            onClick={() => load(endpoint + "?as_of=" + item.as_of)}>
-            <span className="record-title">{eventLabels[item.event_type]}</span>
-            <time className="meta" dateTime={item.as_of}>{item.as_of}</time>
-          </button>
-        </li>)}</ul>
-      </section>
-      <section className="sheet" aria-busy={busy || (!view && !error)}>
+    <div className="split dossier-layout">
+      <aside className="rail">
+        {overview && <>
+          {overview.dossiers.length > 0 && <label className="dossier-field">案卷
+            <select value={view?.id ?? ""} disabled={busy} onChange={event => {
+              const id = event.target.value;
+              perform(async () => { setSelected(null); await refresh(id); });
+            }}>{overview.dossiers.map(entry => <option key={entry.id} value={entry.id}>{entry.rationale}</option>)}</select>
+          </label>}
+          <h2>历史记录</h2>
+          {!view?.runs.length && <p className="empty">暂无审查记录</p>}
+          <ul className="record-list">{view?.runs.map(item => <li key={item.id}>
+            <button className="record" aria-pressed={item.id === run?.id} disabled={busy}
+              onClick={() => perform(async () => setSelected(await request<Run>(path + "/runs/" + item.id)))}>
+              <span className="record-title">{runLabels[item.kind]}</span>
+              <time className="meta" dateTime={item.cutoff}>{item.cutoff}</time>
+              <span className="meta">{item.status === "SUCCEEDED" ? item.release_id.slice(0, 10) : "未完成"}</span>
+            </button>
+          </li>)}</ul>
+        </>}
+      </aside>
+      <section className="sheet" aria-busy={busy || !sources}>
         <header className="sheet-heading">
           <p className="sheet-meta">真实公告 · 模拟持仓</p>
-          <h2>{view?.title ?? "锂电合资案例"}</h2>
-          {result && <p className="meta">
-            {historical ? "历史回放" : "最新记录"} · 截至 <time dateTime={result.as_of}>{result.as_of}</time> 日终
-          </p>}
+          <h2>{sources?.title ?? "锂电合资项目"}</h2>
+          {view && <p>{view.rationale}</p>}
         </header>
-        {!result && <p className="sheet-empty">{view ? "导入签署公告，保存第一份审查记录。" : error || "读取中…"}</p>}
-        {result && <>
-          <div className="result-section">
-            <div className="comparison-heading">
-              <h3>投资观点</h3>
-              <div className="outcome-comparison">
-                {result.review.previous_decision && <>
-                  <span className="decision" data-decision={result.review.previous_decision}>{decisions[result.review.previous_decision]}</span>
-                  <span className="muted" aria-hidden="true">→</span>
-                </>}
-                <span className="decision" data-decision={result.review.decision}>{decisions[result.review.decision]}</span>
-              </div>
+        {overview && <details className="result-section inline-details" open={!view || undefined}>
+          <summary>建立案卷</summary>
+          <form className="dossier-form" onSubmit={event => {
+            event.preventDefault();
+            perform(async () => {
+              const entry = await request<DossierEntry>(endpoint, { portfolio_id: portfolio, rationale });
+              setSelected(null); setRationale(""); await refresh(entry.id);
+            });
+          }}>
+            <label className="dossier-field">模拟组合
+              <select value={portfolio} onChange={event => setPortfolio(event.target.value)}>
+                {overview.portfolios.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+              </select>
+            </label>
+            <label className="dossier-field">我的跟踪理由
+              <textarea required minLength={3} maxLength={600} value={rationale}
+                onChange={event => setRationale(event.target.value)} rows={2} />
+            </label>
+            <button disabled={busy || rationale.trim().length < 3}>保存案卷</button>
+          </form>
+        </details>}
+        {view && <div className="result-section dossier-actions">
+          {stage && <button disabled={busy} onClick={() => perform(() => importStage(stage))}>{stageLabels[stage]}</button>}
+          {canReview && <button className="secondary" disabled={busy}
+            onClick={() => perform(() => start({ kind: "review", as_of: cutoff }))}>重审当前公告</button>}
+          {busy && <span className="meta" role="status">处理中…</span>}
+        </div>}
+        {run?.result && "message" in run.result && <p className="error result-section" role="alert">{run.result.message}</p>}
+        {run && result && <div className="result-section" data-run-kind={run.kind}>
+          <p className="meta">截至 <time dateTime={run.cutoff}>{run.cutoff}</time> 日终 · 知识版本 {run.release_id.slice(0, 12)}</p>
+          <div className="comparison-heading">
+            <h3>{run.question ?? run.snapshot.review.review.thesis}</h3>
+            <div className="outcome-comparison">
+              {run.kind !== "question" && run.snapshot.review.review.previous_decision && <>
+                <span className="decision" data-decision={run.snapshot.review.review.previous_decision}>
+                  {decisions[run.snapshot.review.review.previous_decision]}</span><span aria-hidden="true">→</span>
+              </>}
+              <span className="decision" data-decision={result.decision}>{decisions[result.decision]}</span>
             </div>
-            <p>{result.review.thesis}</p>
-            {evidence && <button className="link-button" onClick={() => cite(evidence)}>查看判断依据 ↗</button>}
           </div>
-          <div className="result-section">
-            <h3>模拟组合影响</h3>
-            <div className="agreement-facts">
-              <dl className="amount-slip"><dt>合资相关持仓权重</dt><dd>{result.related_weight_percent}%</dd></dl>
-              <dl className="amount-slip"><dt>终止事项涉及的持仓权重</dt><dd>{result.affected_weight_percent}%</dd></dl>
-            </div>
-            <ul className="details-list">{result.holdings.map(holding => <li key={holding.code} className="lithium-holding">
-              <div><strong>{holding.name}</strong> <span className="meta">{holding.code}</span></div>
-              <span className="meta">{holding.related ? "协议方" : "未命中此关系"}</span>
-              <strong>{holding.weight_percent}%</strong>
-            </li>)}</ul>
+          <p>{result.reason}</p>
+          {evidence && <EvidenceLink span={evidence.citation} label={evidence.title} open={openCitation} />}
+          <div className="agreement-facts">
+            <dl className="amount-slip"><dt>规划产能</dt><dd>{result.capacity.planned.value}</dd>
+              <dd><EvidenceLink span={result.capacity.planned.citation} label="规划原文" open={openCitation} /></dd></dl>
+            <dl className="amount-slip"><dt>实际投产</dt><dd>{result.capacity.actual.status}</dd>
+              {result.capacity.actual.citation && <dd><EvidenceLink span={result.capacity.actual.citation} label="生产情况" open={openCitation} /></dd>}</dl>
           </div>
-          <div className="result-section">
-            <h3>关系与公告证据</h3>
-            <p className="meta">{result.relationship_state ? eventLabels[result.relationship_state] : "当前时点无已披露的关系"}</p>
-            <ul className="details-list excerpts">{result.events.map(event => <li key={event.citation.id}>
-              <p className="meta"><time dateTime={event.published_date}>{event.published_date}</time> · {eventLabels[event.event_type]}</p>
-              <blockquote>{event.citation.text}</blockquote>
-              <button className="citation" onClick={() => cite(event)}>
-                <span>{event.title}</span>
-                <span className="citation-page">第 {event.citation.page} 页 ↗</span>
-              </button>
-            </li>)}</ul>
+          <h3>{run.snapshot.portfolio}</h3>
+          <ul className="details-list">{run.snapshot.review.holdings.map(holding => <li key={holding.code} className="lithium-holding">
+            <div><strong>{holding.name}</strong> <span className="meta">{holding.code}</span></div>
+            <span className="meta">{holding.related ? "协议方" : "无直接关系"}</span>
+            <strong>{holding.weight_percent}%</strong>
+          </li>)}</ul>
+          {run.snapshot.review.affected_weight_percent > 0 &&
+            <p>终止事项涉及持仓权重 <strong>{run.snapshot.review.affected_weight_percent}%</strong></p>}
+          {result.clarification && <div className="dossier-note">
+            <h3>{result.clarification.speaker}的补充说明</h3>
+            <blockquote>{result.clarification.citation.text}</blockquote>
+            <EvidenceLink span={result.clarification.citation} label="说明原文" open={openCitation} />
+          </div>}
+          {original && <div className="dossier-note" data-snapshot-match={run.snapshot.id === original.snapshot.id}>
+            <h3>同一资料复跑</h3>
+            <p>资料快照 {run.snapshot.id.slice(0, 12)} · 截止 {run.cutoff}</p>
+            <p>知识版本 {original.release_id.slice(0, 12)} → {run.release_id.slice(0, 12)}</p>
+            <p>{result.transfer ? "增加独立的交割与到账待核实项。" : "当前结构仍只记录合作关系。"}</p>
+          </div>}
+          {result.transfer && <TransferRecord record={result.transfer} open={openCitation} />}
+          {result.execution_config && <details className="inline-details"><summary>Nexent 工具轨迹</summary>
+            <p className="meta">{result.execution_config}</p>
+            <ul>{run.tool_calls?.map(call => <li key={call.id}>{call.tool}</li>)}</ul>
+          </details>}
+          <a className="dossier-download" href={path + "/runs/" + run.id + "/report"}>下载复核意见</a>
+        </div>}
+        {canQuestion && <form className="result-section dossier-form" onSubmit={event => {
+          event.preventDefault();
+          perform(() => start({ kind: "question", as_of: cutoff, question }));
+        }}>
+          <label className="dossier-field">追问股权转让
+            <input value={question} onChange={event => setQuestion(event.target.value)} required minLength={3} maxLength={400} />
+          </label>
+          <button disabled={busy || question.trim().length < 3}>核对交割和到账</button>
+        </form>}
+        {patch && <div className="result-section" data-dossier-patch={patch.status}>
+          <div className="comparison-heading"><h3>股权转让知识补丁</h3><span className="decision">{patchLabels[patch.status]}</span></div>
+          <p>约定对价 · 交割状态 · 到账状态</p>
+          {patch.validation?.new_case_error && <p className="error">{patch.validation.new_case_error.message}</p>}
+          {patch.validation && <details className="inline-details"><summary>回归检查</summary>
+            <ul>{patch.validation.checks.map(check => <li key={check.id}>{check.id} · {check.passed ? "通过" : "失败"}</li>)}</ul>
+          </details>}
+          <div className="actions">
+            {["DRAFT", "VALIDATION_FAILED"].includes(patch.status) &&
+              <button disabled={busy} onClick={() => perform(() => changePatch("validate"))}>验证补丁</button>}
+            {["READY_FOR_REVIEW", "APPROVED"].includes(patch.status) && <label className="dossier-field">维护者口令
+              <input type="password" autoComplete="off" value={token} onChange={event => setToken(event.target.value)} />
+            </label>}
+            {patch.status === "READY_FOR_REVIEW" && <button disabled={busy || !token}
+              onClick={() => perform(() => changePatch("approve"))}>批准补丁</button>}
+            {patch.status === "APPROVED" && <button disabled={busy || !token}
+              onClick={() => perform(() => changePatch("publish"))}>发布知识版本</button>}
           </div>
-        </>}
+        </div>}
+        {latestReview && view && latestReview.release_id !== view.active_release &&
+          <div className="result-section"><button disabled={busy} onClick={() => perform(() =>
+            start({ kind: "replay", comparison_id: latestReview.id }))}>用原资料复跑</button></div>}
       </section>
     </div>
   </>;

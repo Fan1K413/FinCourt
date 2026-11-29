@@ -470,6 +470,17 @@ main {
 }
 .lithium-holding > :last-child { text-align: end; }
 
+.dossier-form, .dossier-field { display: grid; gap: .45rem; }
+.dossier-form { gap: .9rem; margin-top: .8rem; justify-items: start; }
+.dossier-form .dossier-field { width: min(100%, 38rem); }
+.dossier-layout :is(input, textarea, select) { width: 100%; min-width: 0; }
+.dossier-layout textarea { resize: vertical; }
+.dossier-layout .rail select { margin-bottom: .9rem; }
+.dossier-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem; }
+.dossier-note { margin: 1rem 0; padding: .8rem 1rem; border-left: 2px solid var(--accent); }
+.dossier-note > :last-child { margin-bottom: 0; }
+.dossier-download { display: inline-block; margin-top: .8rem; color: var(--accent-dark); }
+
 .entry-form { display: grid; gap: 1rem; padding: clamp(1.15rem, 3vw, 2rem); margin-bottom: 1.4rem; animation: enter 230ms var(--ease) both; }
 .form-header { display: flex; justify-content: space-between; align-items: end; flex-wrap: wrap; gap: .65rem; }
 .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(10.5rem, 100%), 1fr)); gap: .8rem; }

@@ -16,6 +16,14 @@ Nexent 由官方安装脚本独立部署。FinCourt 的双容器编排和双向�
 - 本次实测在 Nexent 发布 `FinCourtReview`，启用聊天元数据，仅绑定 `query_evidence` 和 `check_claim`。Agent 使用同一份 `fincourt_context` 调用两个工具，并从 `check_claim` 返回判断和事实 ID。适配器为每次审查创建新对话，短时签名上下文绑定资料快照。
 - 同机部署时，Nginx 在 Docker 私网桥代理北向 HTTPS 和 MCP。FinCourt 通过只读挂载的 CA 文件验证北向证书，该文件由 `FINCOURT_NEXENT_CA_FILE` 指定。Compose 内的变量映射及启动方式见 [部署说明](../../deploy/README.md#接入独立-nexent)。
 
+## 投研案卷
+
+在 Nexent 的案卷 Agent 中启用聊天元数据和 `query_dossier_evidence`、`submit_transfer_candidate`。前者只返回本次运行锁定的公告引文，后者接受三项证据键和候选金额。两者共用短时签名的 `fincourt_context`。计划、终止和说明由领域规则核验，管理端仍负责补丁的验证、批准和发布。
+
+以 `FINCOURT_MODE=live` 启动工作台，将 `FINCOURT_NEXENT_DOSSIER_AGENT_NAME` 设为案卷 Agent 名称。未设该字段时沿用 `FINCOURT_NEXENT_AGENT_NAME`。进入「产业链」导入终止公告并追问转让款，可在完成的记录中查看工具轨迹。配置缺失、工具缺失或引用校验失败会显示错误。
+
+案卷工具及北向 SSE 请求已用本地 MCP 会话和 HTTP 模拟传输验证。新 Agent 的真实调用留在待验收清单。
+
 ## 实测记录
 
 2026 年 11 月 26 日 19:43:22（UTC+08:00），通过 `POST /api/reviews` 发起一次审查。输入为虚构的星桥样例公司 2024 年快报，截止 2025 年 3 月 1 日日终。模型为 `gpt-6.2-sol`。

@@ -39,6 +39,8 @@ def test_nexent_wire_and_mcp_snapshot_binding(workspace, monkeypatch):
     async def agent(o, run_id, claim_text, signed):
         async with create_connected_server_and_client_session(server) as session:
             assert {item.name for item in (await session.list_tools()).tools} == {
+                "query_dossier_evidence",
+                "submit_transfer_candidate",
                 "query_evidence",
                 "check_claim",
                 "diff_disclosures",
