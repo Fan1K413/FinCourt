@@ -2,7 +2,7 @@ import json
 
 import httpx
 from fastapi.testclient import TestClient
-from fincourt import dossier, lithium
+from fincourt import lithium
 from fincourt.api import create_app
 from fincourt.database import Settings
 from fincourt.dossier_execution import request_submission
@@ -10,12 +10,13 @@ from fincourt.mcp_tools import create_mcp
 from mcp.shared.memory import create_connected_server_and_client_session
 
 
-def arrange_case(monkeypatch):
-    manifest = lithium.load_case()
+def arrange_case(monkeypatch, manifest=None):
+    if manifest is None:
+        manifest = lithium.load_case()
     for entry in manifest["documents"]:
         pages = {entry["page"]: [entry["quote"]]}
-        for page, quote in dossier.QUOTES.get(entry["event"], {}).values():
-            pages.setdefault(page, []).append(quote)
+        for span in entry.get("dossier_evidence", {}).values():
+            pages.setdefault(span["page"], []).append(span["quote"])
         entry["metadata"]["source_kind"] = "SIMULATED"
         entry["text"] = "\f".join(
             "\n".join(pages.get(number, ["Cover"])) for number in range(1, max(pages) + 1)
@@ -40,6 +41,44 @@ def run(client, path, kind, **inputs):
 def import_stage(client, stage):
     response = client.post("/api/lithium-case/" + stage)
     assert response.status_code == 200, response.text
+
+
+def test_dossier_reads_company_labels_and_figures_from_case_data(workspace, monkeypatch):
+    _, _, client = workspace
+    manifest = lithium.load_case()
+    issuer = manifest["holdings"][1]
+    issuer["name"] = "示例公司"
+    manifest["portfolios"] = {
+        "growth": {"name": "示例组合", "weights": {"002756": 5, issuer["code"]: 10, "600900": 85}}
+    }
+    manifest["stage_labels"]["clarification"] = "导入示例公司说明"
+    manifest["default_question"] = "约定的 1,200,000 元是否到账？"
+    manifest["documents"][0]["dossier_evidence"]["planned"]["quote"] = "规划年产 2.5 万件产品"
+    manifest["documents"][1]["dossier_evidence"]["consideration"]["quote"] = (
+        "股权转让对价为人民币 1,200,000 元。"
+    )
+    arrange_case(monkeypatch, manifest)
+
+    overview = client.get("/api/lithium-dossiers").json()
+    assert overview["portfolios"] == [{"id": "growth", "name": "示例组合"}]
+    assert overview["default_question"] == manifest["default_question"]
+    assert client.get("/api/lithium-case").json()["stage_labels"] == manifest["stage_labels"]
+    invalid = client.post(
+        "/api/lithium-dossiers", json={"portfolio_id": "materials", "rationale": "查找合资公告"}
+    )
+    assert invalid.status_code == 422
+
+    path = open_case(client, "growth")
+    import_stage(client, "clarification")
+    answer = run(client, path, "question", question=manifest["default_question"])
+    assert answer["snapshot"]["review"]["affected_weight_percent"] == 15
+    assert answer["result"]["capacity"]["planned"]["value"] == "2.5 万件/年"
+    assert answer["result"]["clarification"]["speaker"] == "示例公司"
+    assert answer["result"]["transfer"]["consideration"]["amount"] == {
+        "value": "1200000",
+        "unit": "yuan",
+        "currency": "CNY",
+    }
 
 
 def test_dossier_preserves_review_and_replays_same_inputs_after_knowledge_release(

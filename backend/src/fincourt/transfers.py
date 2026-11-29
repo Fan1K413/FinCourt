@@ -75,20 +75,24 @@ def verified_spans(connection, storage, references):
     return spans
 
 
+def quoted_consideration(quote: str) -> Amount:
+    text = re.sub(r"\s+", "", quote)
+    amounts = [
+        Amount(value=value.replace(",", "") + fraction, unit=UNITS[unit], currency="CNY")
+        for value, fraction, unit in MONEY.findall(text)
+    ]
+    if len(amounts) != 1 or not re.search(r"(?:股权)?转让(?:对价|价款|价格|总价)", text):
+        raise DomainError("TRANSFER_CONSIDERATION", "引文未匹配股权转让约定对价")
+    return amounts[0]
+
+
 def project_transfer(connection, storage, case: TransferCase):
     spans = verified_spans(
         connection, storage, (case.amount_reference, case.closing_reference, case.payment_reference)
     )
-    amount, closing, payment = (re.sub(r"\s+", "", span["text"]) for span in spans)
-    amounts = [
-        Amount(value=value.replace(",", "") + fraction, unit=UNITS[unit], currency="CNY")
-        for value, fraction, unit in MONEY.findall(amount)
-    ]
-    if (
-        not re.search(r"(?:股权)?转让(?:对价|价款|价格|总价)", amount)
-        or len(amounts) != 1
-        or case.amount.normalized() != amounts[0].normalized()
-    ):
+    amount = quoted_consideration(spans[0]["text"])
+    closing, payment = (re.sub(r"\s+", "", span["text"]) for span in spans[1:])
+    if case.amount.normalized() != amount.normalized():
         raise DomainError("TRANSFER_CONSIDERATION", "引文未匹配股权转让约定对价")
     if "交割" not in closing or not re.search(r"变更登记|过户登记|工商变更程序", closing):
         raise DomainError("TRANSFER_CLOSING", "引文未匹配交割登记条件")
@@ -98,7 +102,7 @@ def project_transfer(connection, storage, case: TransferCase):
         raise DomainError("TRANSFER_PAYMENT", "引文未匹配约定的付款条件")
     return {
         "concept": TRANSFER,
-        "consideration": {"amount": amounts[0].model_dump(mode="json"), "status": "AGREED"},
+        "consideration": {"amount": amount.model_dump(mode="json"), "status": "AGREED"},
         "closing": {"status": "UNVERIFIED", "needed": "股权工商变更登记或过户完成凭证"},
         "payment": {"status": "UNVERIFIED", "needed": "收款凭证、银行回单或明确的到账披露"},
         "citations": spans,

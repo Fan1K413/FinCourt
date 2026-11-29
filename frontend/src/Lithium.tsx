@@ -7,6 +7,7 @@ type Stage = "signing" | "termination" | "clarification";
 type Kind = "review" | "question" | "replay";
 interface CaseStatus {
   title: string;
+  stage_labels?: Partial<Record<Stage, string>>;
   next_stage: Stage | null;
   history: { as_of: string; event_type: string }[];
 }
@@ -15,7 +16,7 @@ interface RunResult {
   decision: Decision;
   reason: string;
   capacity: {
-    planned: { value: string; citation: EvidenceSpan };
+    planned: { value: string; citation: EvidenceSpan | null };
     actual: { status: string; citation: EvidenceSpan | null };
   };
   transfer: TransferProjection | null;
@@ -61,6 +62,7 @@ interface DossierView extends DossierEntry {
 }
 interface Dossiers {
   portfolios: { id: string; name: string }[];
+  default_question: string;
   dossiers: DossierEntry[];
   mode: "fixture" | "live";
 }
@@ -70,7 +72,7 @@ const sourceEndpoint = "/api/lithium-case";
 const stageLabels: Record<Stage, string> = {
   signing: "导入签署公告",
   termination: "导入终止公告并重审",
-  clarification: "导入宁德时代说明",
+  clarification: "导入补充说明",
 };
 const runLabels: Record<Kind, string> = { review: "公告重审", question: "股权转让追问", replay: "同资料复跑" };
 const patchLabels: Record<Patch["status"], string> = {
@@ -87,9 +89,9 @@ export function Lithium({ visible, openCitation, onImport }: {
   const [overview, setOverview] = useState<Dossiers | null>(null);
   const [view, setView] = useState<DossierView | null>(null);
   const [selected, setSelected] = useState<Run | null>(null);
-  const [portfolio, setPortfolio] = useState("materials");
+  const [portfolio, setPortfolio] = useState<string | null>(null);
   const [rationale, setRationale] = useState("");
-  const [question, setQuestion] = useState("约定的 787.03 万元股权转让款是否已经到账？");
+  const [question, setQuestion] = useState<string | null>(null);
   const [token, setToken] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -127,6 +129,8 @@ export function Lithium({ visible, openCitation, onImport }: {
   const latestReview = [...(view?.runs ?? [])].reverse().find(item => item.kind === "review" && item.status === "SUCCEEDED");
   const original = run?.comparison_id && view?.runs.find(item => item.id === run.comparison_id);
   const stage = sources?.next_stage;
+  const selectedPortfolio = portfolio ?? overview?.portfolios[0]?.id ?? "";
+  const questionText = question ?? overview?.default_question ?? "";
   const cutoff = sources?.history.at(-1)?.as_of;
   const canReview = Boolean(view && cutoff);
   const canQuestion = Boolean(view && sources?.history.some(item => item.event_type === "TERMINATED"));
@@ -184,7 +188,7 @@ export function Lithium({ visible, openCitation, onImport }: {
       <section className="sheet" aria-busy={busy || !sources}>
         <header className="sheet-heading">
           <p className="sheet-meta">真实公告 · 模拟持仓</p>
-          <h2>{sources?.title ?? "锂电合资项目"}</h2>
+          <h2>{sources?.title ?? "投研案卷"}</h2>
           {view && <p>{view.rationale}</p>}
         </header>
         {overview && <details className="result-section inline-details" open={!view || undefined}>
@@ -192,12 +196,12 @@ export function Lithium({ visible, openCitation, onImport }: {
           <form className="dossier-form" onSubmit={event => {
             event.preventDefault();
             perform(async () => {
-              const entry = await request<DossierEntry>(endpoint, { portfolio_id: portfolio, rationale });
+              const entry = await request<DossierEntry>(endpoint, { portfolio_id: selectedPortfolio, rationale });
               setSelected(null); setRationale(""); await refresh(entry.id);
             });
           }}>
             <label className="dossier-field">模拟组合
-              <select value={portfolio} onChange={event => setPortfolio(event.target.value)}>
+              <select value={selectedPortfolio} onChange={event => setPortfolio(event.target.value)}>
                 {overview.portfolios.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
               </select>
             </label>
@@ -205,11 +209,13 @@ export function Lithium({ visible, openCitation, onImport }: {
               <textarea required minLength={3} maxLength={600} value={rationale}
                 onChange={event => setRationale(event.target.value)} rows={2} />
             </label>
-            <button disabled={busy || rationale.trim().length < 3}>保存案卷</button>
+            <button disabled={busy || !selectedPortfolio || rationale.trim().length < 3}>保存案卷</button>
           </form>
         </details>}
         {view && <div className="result-section dossier-actions">
-          {stage && <button disabled={busy} onClick={() => perform(() => importStage(stage))}>{stageLabels[stage]}</button>}
+          {stage && <button disabled={busy} onClick={() => perform(() => importStage(stage))}>
+            {sources?.stage_labels?.[stage] ?? stageLabels[stage]}
+          </button>}
           {canReview && <button className="secondary" disabled={busy}
             onClick={() => perform(() => start({ kind: "review", as_of: cutoff }))}>重审当前公告</button>}
           {busy && <span className="meta" role="status">处理中…</span>}
@@ -231,7 +237,7 @@ export function Lithium({ visible, openCitation, onImport }: {
           {evidence && <EvidenceLink span={evidence.citation} label={evidence.title} open={openCitation} />}
           <div className="agreement-facts">
             <dl className="amount-slip"><dt>规划产能</dt><dd>{result.capacity.planned.value}</dd>
-              <dd><EvidenceLink span={result.capacity.planned.citation} label="规划原文" open={openCitation} /></dd></dl>
+              {result.capacity.planned.citation && <dd><EvidenceLink span={result.capacity.planned.citation} label="规划原文" open={openCitation} /></dd>}</dl>
             <dl className="amount-slip"><dt>实际投产</dt><dd>{result.capacity.actual.status}</dd>
               {result.capacity.actual.citation && <dd><EvidenceLink span={result.capacity.actual.citation} label="生产情况" open={openCitation} /></dd>}</dl>
           </div>
@@ -263,12 +269,12 @@ export function Lithium({ visible, openCitation, onImport }: {
         </div>}
         {canQuestion && <form className="result-section dossier-form" onSubmit={event => {
           event.preventDefault();
-          perform(() => start({ kind: "question", as_of: cutoff, question }));
+          perform(() => start({ kind: "question", as_of: cutoff, question: questionText }));
         }}>
           <label className="dossier-field">追问股权转让
-            <input value={question} onChange={event => setQuestion(event.target.value)} required minLength={3} maxLength={400} />
+            <input value={questionText} onChange={event => setQuestion(event.target.value)} required minLength={3} maxLength={400} />
           </label>
-          <button disabled={busy || question.trim().length < 3}>核对交割和到账</button>
+          <button disabled={busy || questionText.trim().length < 3}>核对交割和到账</button>
         </form>}
         {patch && <div className="result-section" data-dossier-patch={patch.status}>
           <div className="comparison-heading"><h3>股权转让知识补丁</h3><span className="decision">{patchLabels[patch.status]}</span></div>

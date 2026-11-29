@@ -12,31 +12,22 @@ from .documents import DomainError, annotate_page, digest, get_page
 from .knowledge import current_state, get_patch, lock_state, propose_patch
 from .models import Identifier, Input, utc_now
 from .schema_v7 import dossier, dossier_run, dossier_tool
-from .transfers import TRANSFER, Reference, TransferPatch, project_transfer, verified_spans
+from .transfers import (
+    TRANSFER,
+    Reference,
+    TransferPatch,
+    project_transfer,
+    quoted_consideration,
+    verified_spans,
+)
 
-PORTFOLIOS = {
-    "materials": {"name": "新能源材料组合", "weights": (30, 25, 45)},
-    "balanced": {"name": "均衡研究组合", "weights": (20, 15, 65)},
-}
 TRANSFER_TERMS = ("consideration", "closing", "payment")
-QUOTES = {
-    "SIGNED": {
-        "planned": (2, "规划建设年产 5 万吨碳\n酸锂产能项目"),
-    },
-    "TERMINATED": {
-        "production": (3, "截至本公告披露日，合资公司尚未开展实际生产及业务经营"),
-        "consideration": (2, "股权转让对价\n为人民币 787.03 万元"),
-        "closing": (2, "标的股权转让完成工商变更登记之日即为交割日"),
-        "payment": (
-            3,
-            "自本协议签署生效后 15 个工作日内，甲方或其指定方向江西永兴新能源指定\n账户支付标的股权的转让价款",
-        ),
-    },
-}
+ANNUAL_OUTPUT = re.compile(r"年产\s*([0-9]+(?:\.[0-9]+)?)\s*((?:万|亿)?(?:吨|件|台|套))")
+PRODUCTION_NOT_STARTED = re.compile(r"(?:尚未|未曾|未)(?:开展|开始)(?:实际)?生产")
 
 
 class DossierInput(Input):
-    portfolio_id: Literal["materials", "balanced"]
+    portfolio_id: Identifier
     rationale: Annotated[str, Field(min_length=3, max_length=600)]
 
 
@@ -68,17 +59,29 @@ def get_dossier(connection, dossier_id):
     return _get(connection, dossier, dossier_id, "DOSSIER_NOT_FOUND", "投研案卷不存在")
 
 
+def _portfolio(case, portfolio_id):
+    portfolio = case["portfolios"].get(portfolio_id)
+    if portfolio is None:
+        raise DomainError("DOSSIER_PORTFOLIO", "当前案例没有所选模拟组合")
+    return portfolio
+
+
 def list_dossiers(connection):
+    case = lithium.load_case()
     rows = connection.execute(
         select(dossier).order_by(dossier.c.created_at.desc(), dossier.c.id.desc())
     ).mappings()
     return {
-        "portfolios": [{"id": key, "name": item["name"]} for key, item in PORTFOLIOS.items()],
+        "portfolios": [
+            {"id": key, "name": item["name"]} for key, item in case["portfolios"].items()
+        ],
+        "default_question": case.get("default_question", ""),
         "dossiers": [dict(row) for row in rows],
     }
 
 
 def create_dossier(connection, payload: DossierInput):
+    _portfolio(lithium.load_case(), payload.portfolio_id)
     identifier = uuid4().hex
     connection.execute(
         dossier.insert().values(id=identifier, created_at=utc_now(), **payload.model_dump())
@@ -88,31 +91,43 @@ def create_dossier(connection, payload: DossierInput):
 
 def _snapshot(connection, entry, as_of):
     case = lithium.load_case()
-    weights = PORTFOLIOS[entry["portfolio_id"]]["weights"]
-    case["holdings"] = [
-        dict(holding, weight_percent=weight) for holding, weight in zip(case["holdings"], weights)
+    portfolio = _portfolio(case, entry["portfolio_id"])
+    weights = portfolio.get("weights", {})
+    holdings = [
+        dict(holding, weight_percent=weights.get(holding["code"], holding["weight_percent"]))
+        for holding in case["holdings"]
     ]
     events = lithium.relationship_events(connection, case["id"])
     if not events:
         raise DomainError("DOSSIER_NO_DISCLOSURE", "先导入签署公告后再重审", 409)
     boundary = as_of or date.fromisoformat(events[-1]["published_date"])
-    review = lithium.replay(case, events, boundary)
+    review = lithium.replay({**case, "holdings": holdings}, events, boundary)
     if not review["events"]:
         raise DomainError("DOSSIER_NO_DISCLOSURE", "截止时点没有已公开的案卷公告", 409)
     evidence = {}
+    document_spans = {
+        document["metadata"]["id"]: document.get("dossier_evidence", {})
+        for document in case["documents"]
+    }
     for event in review["events"]:
         primary = event["citation"]
         identity = event["event_type"].lower()
         evidence[identity] = primary
-        for label, (page_no, quote) in QUOTES.get(event["event_type"], {}).items():
-            page = get_page(connection, event["document_id"], page_no, primary["parse_version"])
+        for label, span in document_spans.get(event["document_id"], {}).items():
+            page = get_page(
+                connection, event["document_id"], span["page"], primary["parse_version"]
+            )
             evidence[label] = annotate_page(
-                event["document_id"], primary["parse_version"], page_no, page["text"], quote
+                event["document_id"],
+                primary["parse_version"],
+                page["number"],
+                page["text"],
+                span["quote"],
             )
     manifest = {
         "as_of": boundary.isoformat(),
         "dossier_id": entry["id"],
-        "portfolio": PORTFOLIOS[entry["portfolio_id"]]["name"],
+        "portfolio": portfolio["name"],
         "rationale": entry["rationale"],
         "review": review,
         "evidence": evidence,
@@ -274,9 +289,35 @@ def transfer_candidate(run, amount, consideration, closing, payment):
 
 def fixture_transfer_candidate(run):
     evidence = run["snapshot"]["evidence"]
-    series = re.search(r"([\d.]+)\s*万元", evidence["consideration"]["text"])
-    amount = {"value": series[1], "unit": "wan_yuan", "currency": "CNY"}
+    amount = quoted_consideration(evidence["consideration"]["text"])
     return transfer_candidate(run, amount, *TRANSFER_TERMS)
+
+
+def _capacity(evidence):
+    planned = evidence.get("planned")
+    planned_text = planned["text"] if planned else "未见规划产能披露"
+    quantity = ANNUAL_OUTPUT.search(planned_text)
+    actual = evidence.get("production")
+    actual_text = actual["text"] if actual else "未见实际投产披露"
+    if PRODUCTION_NOT_STARTED.search(re.sub(r"\s+", "", actual_text)):
+        actual_text = "未开展实际生产"
+    return {
+        "planned": {
+            "value": f"{quantity[1]} {quantity[2]}/年" if quantity else planned_text,
+            "citation": planned,
+        },
+        "actual": {"status": actual_text, "citation": actual},
+    }
+
+
+def _clarification(review, citation):
+    if citation is None:
+        return None
+    source = next(
+        event for event in review["events"] if event["document_id"] == citation["document_id"]
+    )
+    names = {holding["code"]: holding["name"] for holding in review["holdings"]}
+    return {"speaker": names.get(source["subject"], source["subject"]), "citation": citation}
 
 
 def execute_result(connection, storage, run, candidate=None):
@@ -295,18 +336,8 @@ def execute_result(connection, storage, run, candidate=None):
     result = {
         "decision": review["review"]["decision"],
         "reason": reason,
-        "capacity": {
-            "planned": {"value": "5 万吨/年", "citation": evidence["planned"]},
-            "actual": {
-                "status": "未开展实际生产" if "production" in evidence else "未见实际投产披露",
-                "citation": evidence.get("production"),
-            },
-        },
-        "clarification": (
-            {"speaker": "宁德时代", "citation": evidence["clarification"]}
-            if "clarification" in evidence
-            else None
-        ),
+        "capacity": _capacity(evidence),
+        "clarification": _clarification(review, evidence.get("clarification")),
         "transfer": None,
     }
     if set(TRANSFER_TERMS).issubset(evidence) and (candidate or expanded):

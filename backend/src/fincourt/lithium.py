@@ -99,6 +99,7 @@ def case_view(connection, as_of: date | None = None):
             result = replay(case, relationship_events(connection, case["id"]), boundary)
     return {
         "title": case["title"],
+        "stage_labels": case.get("stage_labels", {}),
         "next_stage": next_stage,
         "history": [
             {

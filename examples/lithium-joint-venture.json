@@ -6,6 +6,15 @@
     {"code": "300750", "name": "宁德时代", "weight_percent": 25},
     {"code": "600900", "name": "长江电力", "weight_percent": 45}
   ],
+  "portfolios": {
+    "materials": {"name": "新能源材料组合"},
+    "balanced": {
+      "name": "均衡研究组合",
+      "weights": {"002756": 20, "300750": 15, "600900": 65}
+    }
+  },
+  "stage_labels": {"clarification": "导入宁德时代说明"},
+  "default_question": "约定的 787.03 万元股权转让款是否已经到账？",
   "thesis": "永兴材料与宁德时代仍将按原合资协议推进碳酸锂项目。",
   "documents": [
     {
@@ -23,7 +32,10 @@
       },
       "page": 2,
       "quote": "公司已与宁德时代签署《合资经营协议》",
-      "participants": ["002756", "300750"]
+      "participants": ["002756", "300750"],
+      "dossier_evidence": {
+        "planned": {"page": 2, "quote": "规划建设年产 5 万吨碳\n酸锂产能项目"}
+      }
     },
     {
       "event": "TERMINATED",
@@ -39,7 +51,13 @@
         "published_date": "2022-09-06"
       },
       "page": 2,
-      "quote": "公司已与宁德时代签署了《合资经营协议之终止协议》"
+      "quote": "公司已与宁德时代签署了《合资经营协议之终止协议》",
+      "dossier_evidence": {
+        "production": {"page": 3, "quote": "截至本公告披露日，合资公司尚未开展实际生产及业务经营"},
+        "consideration": {"page": 2, "quote": "股权转让对价\n为人民币 787.03 万元"},
+        "closing": {"page": 2, "quote": "标的股权转让完成工商变更登记之日即为交割日"},
+        "payment": {"page": 3, "quote": "自本协议签署生效后 15 个工作日内，甲方或其指定方向江西永兴新能源指定\n账户支付标的股权的转让价款"}
+      }
     },
     {
       "event": "CLARIFICATION",
