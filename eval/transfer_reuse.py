@@ -7,16 +7,19 @@ from tempfile import TemporaryDirectory
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend" / "src"))
 
-from fincourt import schema_v1 as db  # noqa: E402
 from fincourt.database import ROOT, Settings, migrate  # noqa: E402
 from fincourt.demo import demo_content  # noqa: E402
-from fincourt.documents import import_document  # noqa: E402
+from fincourt.documents import DomainError, import_document  # noqa: E402
 from fincourt.dossier import DossierInput, DossierRunInput, create_dossier  # noqa: E402
 from fincourt.dossier_execution import run_fixture  # noqa: E402
 from fincourt.knowledge import approve_patch, publish_patch, validate_patch  # noqa: E402
 from fincourt.lithium import import_stage  # noqa: E402
-from fincourt.transfers import TRANSFER, Reference, TransferCase, project_transfer  # noqa: E402
-from sqlalchemy import select  # noqa: E402
+from fincourt.transfers import (  # noqa: E402
+    Reference,
+    TransferCase,
+    project_transfer,
+    release_supports_transfer,
+)
 
 SOURCE = {
     "sha256": "90b6ec48b890e5e5e2ab7fcc6270019ddcf5c3f698fd73adbebdc663419d2ced",
@@ -60,10 +63,9 @@ def main():
                 approve_patch(connection, patch_id, "offline-evaluator")
                 published = publish_patch(connection, patch_id, "offline-evaluator")
                 release_id = published["published_release"]
-                manifest = connection.scalar(
-                    select(db.release.c.manifest).where(db.release.c.id == release_id)
-                )
-                assert TRANSFER in manifest["concepts"]
+                baseline_support = release_supports_transfer(connection, answer["release_id"])
+                published_support = release_supports_transfer(connection, release_id)
+                assert not baseline_support and published_support
                 doc = import_document(
                     connection, settings.storage_dir, SOURCE["metadata"], *source_content
                 )
@@ -87,11 +89,33 @@ def main():
                 result = project_transfer(connection, settings.storage_dir, case)
                 assert result["consideration"]["amount"]["value"] == "819.52"
                 assert result["closing"]["status"] == result["payment"]["status"] == "UNVERIFIED"
+                wrong_amount = case.amount.model_copy(update={"value": "819.53"})
+                try:
+                    project_transfer(
+                        connection,
+                        settings.storage_dir,
+                        case.model_copy(update={"amount": wrong_amount}),
+                    )
+                except DomainError as error:
+                    assert error.code == "TRANSFER_CONSIDERATION"
+                else:
+                    raise AssertionError("The independent filing accepted a different amount")
                 print(
                     json.dumps(
                         {
                             "knowledge_release": release_id,
-                            "document": doc["id"],
+                            "baseline_release": answer["release_id"],
+                            "document": {
+                                "id": doc["id"],
+                                "title": doc["title"],
+                                "source_url": doc["source_url"],
+                                "sha256": doc["sha256"],
+                            },
+                            "citation_method": "manually labeled source spans",
+                            "baseline_fields": [],
+                            "published_fields": ["consideration", "closing", "payment"],
+                            "unverified_completion": ["closing", "payment"],
+                            "rejected_variant": "TRANSFER_CONSIDERATION",
                             "result": result,
                         },
                         ensure_ascii=False,

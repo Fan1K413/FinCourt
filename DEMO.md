@@ -21,6 +21,8 @@
 
 CSV 表头依次是 `announcement_id,transaction_id,amount_cny,event_date,status`，流水状态为 `INITIATED`。PNG 逐行提供相同字段，标签写为 `ANNOUNCEMENT ID`、`TRANSACTION ID`、`AMOUNT CNY`、`EVENT DATE`、`STATUS`，分别用冒号分隔，状态为 `CREDITED`，日期使用 `YYYY-MM-DD`。录制目录提供本案的两份模拟文件。Windows 使用系统英文 OCR，容器镜像内置 Tesseract。
 
+最后用第二份公告展示复用。运行 `python eval/transfer_reuse.py`，展示经纬股份的 819.52 万元约定对价、交割和付款条款及原文页码，再展示错误金额被拒绝。[复用结果](eval/REPORT.md#独立股权转让公告)
+
 ## 已验证的知识版本演示
 
 安装 [README](README.md#本地运行) 中的依赖，为启动工作台的进程设置 `FINCOURT_ADMIN_TOKEN`，然后执行以下命令。
