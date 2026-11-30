@@ -20,7 +20,7 @@ Nexent 由官方安装脚本独立部署。FinCourt 的双容器编排和双向�
 
 在 Nexent 的案卷 Agent 中启用聊天元数据和 `query_dossier_evidence`、`submit_transfer_candidate`。前者只返回本次运行锁定的公告引文，后者接受三项证据键和候选金额。两者共用短时签名的 `fincourt_context`。计划、终止和说明由领域规则核验，管理端仍负责补丁的验证、批准和发布。
 
-以 `FINCOURT_MODE=live` 启动工作台，将 `FINCOURT_NEXENT_DOSSIER_AGENT_NAME` 设为案卷 Agent 名称。未设该字段时沿用 `FINCOURT_NEXENT_AGENT_NAME`。进入「产业链」导入终止公告并追问转让款，可在完成的记录中查看工具轨迹。配置缺失、工具缺失或引用校验失败会显示错误。
+以 `FINCOURT_MODE=live` 启动工作台，将进程环境中的 `FINCOURT_NEXENT_DOSSIER_AGENT_NAME` 设为案卷 Agent 名称。使用根目录 Compose 部署时，在编排环境中设置 `FINCOURT_STACK_NEXENT_DOSSIER_AGENT`。留空时沿用普通审查 Agent。进入「产业链」导入终止公告并追问转让款，可在完成的记录中查看工具轨迹。配置缺失、工具缺失或引用校验失败会显示错误。
 
 案卷工具及北向 SSE 请求已用本地 MCP 会话和 HTTP 模拟传输验证。新 Agent 的真实调用留在待验收清单。
 

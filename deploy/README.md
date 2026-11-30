@@ -55,6 +55,7 @@ Actions 分别在 AMD64 和 ARM64 上构建并测试镜像。GHCR 的 `main` 和
 | `FINCOURT_STACK_NEXENT_BASE_URL` | 北向 API 的 HTTPS 根地址，例如 `https://nexent-api.example.com` |
 | `FINCOURT_STACK_NEXENT_TOKEN` | Nexent 北向 API Key |
 | `FINCOURT_STACK_NEXENT_AGENT` | 已发布的 Agent 名称 |
+| `FINCOURT_STACK_NEXENT_DOSSIER_AGENT` | 案卷专用 Agent 名称，启用 `query_dossier_evidence` 和 `submit_transfer_candidate`。留空沿用普通审查 Agent |
 | `FINCOURT_STACK_NEXENT_RELEASE` | 实际部署的版本，例如 `v2.8.5` |
 
 示例配置分别放入 Nexent API 域名和 FinCourt 域名的 HTTPS `server` 块。Nginx 需要能访问对应的宿主机端口。两段转发都关闭响应缓冲以支持流式传输。
