@@ -18,11 +18,11 @@ Nexent 由官方安装脚本独立部署。FinCourt 的双容器编排和双向�
 
 ## 投研案卷
 
-在 Nexent 的案卷 Agent 中启用聊天元数据和 `query_dossier_evidence`、`submit_transfer_candidate`。前者只返回本次运行锁定的公告引文，后者接受三项证据键和候选金额。两者共用短时签名的 `fincourt_context`。计划、终止和说明由领域规则核验，管理端仍负责补丁的验证、批准和发布。
+在 Nexent 的案卷 Agent 中启用聊天元数据和 `query_dossier_evidence`、`submit_transfer_candidate`，并加载 [案卷审查 Skill](dossier-review/SKILL.md)。前者返回本次运行锁定的公告引文和适用的模拟凭证，后者接受三项条款证据键和候选金额。两者共用短时签名的 `fincourt_context`。管理端负责补丁的验证、批准和发布.
 
 以 `FINCOURT_MODE=live` 启动工作台，将进程环境中的 `FINCOURT_NEXENT_DOSSIER_AGENT_NAME` 设为案卷 Agent 名称。使用根目录 Compose 部署时，在编排环境中设置 `FINCOURT_STACK_NEXENT_DOSSIER_AGENT`。留空时沿用普通审查 Agent。进入「产业链」导入终止公告并追问转让款，可在完成的记录中查看工具轨迹。配置缺失、工具缺失或引用校验失败会显示错误。
 
-案卷工具及北向 SSE 请求已用本地 MCP 会话和 HTTP 模拟传输验证。新 Agent 的真实调用留在待验收清单。
+案卷工具及北向 SSE 请求均有本地测试。真实 Nexent 的网页验收记录见[投研案卷真实运行](#投研案卷真实运行)。
 
 ## 实测记录
 
@@ -47,4 +47,16 @@ Nexent 由官方安装脚本独立部署。FinCourt 的双容器编排和双向�
 | 19:43:49 | `query_evidence` | 同一审查上下文，未指定指标 | `sample-assets-original`、`sample-revenue-original` |
 | 19:43:53 | `check_claim` | 同一审查上下文 | `SUPPORTED`，引用 `sample-revenue-original` |
 
-本次从网页使用的审查 API 发起。网页提交交互和更完整的 Agent 配置验收待完成。
+这次通过审查 API 发起。网页操作的运行记录见下文。
+
+### 投研案卷真实运行
+
+2026 年 11 月 30 日使用 FinCourt `31864f0` 隔离构建、Nexent v2.8.5 和绑定 `gpt-6.2-sol` 的专用案卷 Agent，从网页操作「产业链」案卷。输入为三份真实披露，审查截止 2022 年 9 月 7 日日终。
+
+| 操作 | 运行 ID | FinCourt 保存的 Nexent 工具记录 | 结果 |
+| --- | --- | --- | --- |
+| 重审当前公告 | `ea086c9a6a9149f99a7771f210b11751` | `query_dossier_evidence` | `REFUTED`，终止公告明确终止原合资协议 |
+| 核对交割和到账 | `84f3a25264d44fcba3b184c8f6d23475` | `query_dossier_evidence`、`submit_transfer_candidate` | `INSUFFICIENT`，787.03 万元约定对价有公告引文，交割及到账待补凭证 |
+| 用原资料复跑 | `c4799880aa27484bbf64d815078683b0` | `query_dossier_evidence` | `REFUTED`，结果新增独立的交割和到账待核实项 |
+
+补丁验证的四项回归检查全部通过。维护者批准并发布后，复跑沿用原始快照 `16d47de0d97f…` 和原截止日，知识版本由 `fincourt-disclosures-v1` 更新为 `81dde71e49cc…`。复核意见导出成功，保留引文页码和字符位置。
