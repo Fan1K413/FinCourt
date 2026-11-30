@@ -13,7 +13,7 @@ from sqlalchemy import and_, select
 from sqlalchemy.engine import Connection
 
 from . import schema_v1 as db
-from .models import Cutoff, DocumentInput, utc_now
+from .models import Cutoff, DocumentInput, FactCandidate, utc_now
 from .schema_v5 import knowledge_state
 
 PDF_PARSE = f"pdfium-{pypdfium2.PYPDFIUM_INFO}"
@@ -24,6 +24,20 @@ MAX_TEXT = 2_000_000
 FACT_SCOPE = ("metric", "period_start", "period_end", "scope", "currency")
 PDF_LOCK = Lock()
 NUMBER = re.compile(r"(?<![0-9.,])-?[0-9]+(?:,[0-9]{3})*(?:\.[0-9]+)?(?![0-9.,])")
+UNIT_NAMES = {
+    "亿元": "yi_yuan",
+    "万元": "wan_yuan",
+    "元": "yuan",
+    "万股": "wan_shares",
+    "股": "shares",
+    "%": "percent",
+    "％": "percent",
+    "倍": "ratio",
+}
+UNIT_LABEL = "|".join(UNIT_NAMES)
+NUMBER_UNIT = re.compile(rf"[^\S\n]*({UNIT_LABEL})")
+ROW_UNIT = re.compile(rf"[（(][^\S\n]*({UNIT_LABEL})[^\S\n]*[）)]")
+TABLE_UNIT = re.compile(rf"(?m)(?:^|[^\S\n])(?:金额)?单位\s*[：:]\s*(?:人民币\s*)?({UNIT_LABEL})")
 
 
 class DomainError(Exception):
@@ -109,6 +123,29 @@ def annotate_page(document_id: str, version: str, number: int, text: str, quote:
     }
 
 
+def _verify_fact_quantity(candidate: FactCandidate, span: dict, page: str) -> None:
+    value = Decimal(candidate.value)
+    # Use the complete PDF text around each cited number, even when the quote ends before the unit.
+    units = set()
+    for number in NUMBER.finditer(page, max(0, span["start"] - 1)):
+        if number.end() > span["end"]:
+            break
+        if number.start() < span["start"] or Decimal(number[0].replace(",", "")) != value:
+            continue
+        line_start = page.rfind("\n", 0, number.start()) + 1
+        label = NUMBER_UNIT.match(page, number.end()) or ROW_UNIT.search(
+            page, line_start, number.start()
+        )
+        if not label:
+            for heading in TABLE_UNIT.finditer(page, 0, line_start):
+                label = heading
+        units.add(UNIT_NAMES[label[1]] if label else "ratio")
+    if not units:
+        raise DomainError("CITATION_VALUE_MISMATCH", "引用中未找到候选事实的原始数值")
+    if units != {candidate.unit}:
+        raise DomainError("CITATION_UNIT_MISMATCH", "候选单位与原文不一致或无法从引文核实")
+
+
 def _old_fact(connection: Connection, fact_id: str):
     return (
         connection.execute(
@@ -192,12 +229,9 @@ def import_document(
     for candidate in item.facts:
         if candidate.page > len(pages):
             raise DomainError("INVALID_CITATION", "引用页码超出 PDF 页数")
-        span = annotate_page(
-            item.id, version, candidate.page, pages[candidate.page - 1], candidate.quote
-        )
-        cited_numbers = {Decimal(text.replace(",", "")) for text in NUMBER.findall(span["text"])}
-        if Decimal(candidate.value) not in cited_numbers:
-            raise DomainError("CITATION_VALUE_MISMATCH", "引用中未找到候选事实的原始数值")
+        page = pages[candidate.page - 1]
+        span = annotate_page(item.id, version, candidate.page, page, candidate.quote)
+        _verify_fact_quantity(candidate, span, page)
         if span["id"] not in spans:
             connection.execute(db.evidence.insert().values(**span))
             spans.add(span["id"])

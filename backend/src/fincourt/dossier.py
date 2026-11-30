@@ -1,6 +1,6 @@
 import re
 from datetime import date
-from typing import Annotated, Literal
+from typing import Annotated, Literal, NamedTuple
 from uuid import uuid4
 
 from pydantic import Field, model_validator
@@ -9,14 +9,16 @@ from sqlalchemy import select
 from . import lithium
 from . import schema_v1 as db
 from .documents import DomainError, annotate_page, digest, get_page
-from .knowledge import current_state, get_patch, lock_state, propose_patch
-from .models import Identifier, Input, utc_now
+from .knowledge import current_state, get_patch, lock_state, propose_patch, validation_is_current
+from .models import Decision, Identifier, Input, utc_now
 from .schema_v7 import dossier, dossier_run, dossier_tool
 from .transfers import (
+    MONEY,
     TRANSFER,
     Reference,
     TransferPatch,
     project_transfer,
+    quoted_amounts,
     quoted_consideration,
     verified_spans,
 )
@@ -24,6 +26,58 @@ from .transfers import (
 TRANSFER_TERMS = ("consideration", "closing", "payment")
 ANNUAL_OUTPUT = re.compile(r"年产\s*([0-9]+(?:\.[0-9]+)?)\s*((?:万|亿)?(?:吨|件|台|套))")
 PRODUCTION_NOT_STARTED = re.compile(r"(?:尚未|未曾|未)(?:开展|开始)(?:实际)?生产")
+QUESTION_PREFIX = r"(?:请问|请核对|请确认)?(?:公告中|协议中|披露的?|约定的?|本次|该笔|这笔|标的)*"
+QUESTION_AMOUNT = rf"(?:人民币)?{MONEY.pattern}"
+QUESTION_STATUS_START = r"(?:是否|有没有|有无)?(?:已经|已)?"
+QUESTION_STATUS_END = r"(?:了)?(?:吗|么|没有)?"
+
+
+class TransferQuestion(NamedTuple):
+    pattern: str
+    topic: str
+    decision: Decision
+    reason: str
+
+
+TRANSFER_QUESTIONS = (
+    TransferQuestion(
+        r"(?:(?:股权)?转让的?)?(?:约定的?)?(?:对价|价款|价格|金额|款项?)"
+        r"(?:是?多少(?:钱)?|为多少|是什么)",
+        "约定对价",
+        "SUPPORTED",
+        "公告明确披露了协议约定的股权转让对价。",
+    ),
+    TransferQuestion(
+        rf"(?:(?:股权)?转让的?)?(?:股权)?(?:{QUESTION_STATUS_START}(?:完成)?交割"
+        rf"|交割{QUESTION_STATUS_START}完成)"
+        rf"{QUESTION_STATUS_END}",
+        "交割是否完成",
+        "INSUFFICIENT",
+        "公告约定了交割条件，现有资料缺少交割完成凭证。",
+    ),
+    TransferQuestion(
+        rf"(?:(?:股权)?转让的?)?交割[、和及与](?:到账|付款)(?:是否|有没有)?"
+        rf"(?:都|均)?(?:已经|已)?完成{QUESTION_STATUS_END}",
+        "交割和到账是否完成",
+        "INSUFFICIENT",
+        "公告披露了交割与付款条款，现有资料缺少交割和到账凭证。",
+    ),
+    TransferQuestion(
+        rf"(?:{QUESTION_AMOUNT})?(?:(?:股权)?转让(?:款项?|价款|对价|价|金额)|(?:股权)?款项?|价款|对价)?"
+        rf"{QUESTION_STATUS_START}(?:到[账帐]|收款|支付|付款|付清){QUESTION_STATUS_END}",
+        "转让款是否到账",
+        "INSUFFICIENT",
+        "公告披露了付款约定，现有资料缺少到账凭证。",
+    ),
+)
+
+
+def classify_transfer_question(question: str) -> TransferQuestion:
+    text = re.sub(r"\s+", "", question).rstrip("?？。")
+    for target in TRANSFER_QUESTIONS:
+        if re.fullmatch(QUESTION_PREFIX + target.pattern, text):
+            return target
+    raise DomainError("DOSSIER_QUESTION_SCOPE", "请追问股权转让对价、交割或到账情况")
 
 
 class DossierInput(Input):
@@ -174,11 +228,15 @@ def dossier_detail(connection, dossier_id):
         ),
         None,
     )
+    state = current_state(connection)
+    patch = get_patch(connection, patch_id) if patch_id else None
+    if patch and patch["status"] in {"READY_FOR_REVIEW", "APPROVED"}:
+        patch["validation_stale"] = not validation_is_current(state, patch)
     return {
         **entry,
         "runs": entries,
-        "patch": get_patch(connection, patch_id) if patch_id else None,
-        "active_release": current_state(connection)["active_release"],
+        "patch": patch,
+        "active_release": state["active_release"],
     }
 
 
@@ -196,8 +254,18 @@ def start_run(connection, dossier_id, request: DossierRunInput, mode):
         snapshot = original["snapshot"]
     else:
         snapshot = _snapshot(connection, entry, request.as_of)
-    if request.kind == "question" and not set(TRANSFER_TERMS).issubset(snapshot["evidence"]):
-        raise DomainError("DOSSIER_NO_TERMS", "截止时点尚未披露股权转让条款", 409)
+    if request.kind == "question":
+        classify_transfer_question(request.question)
+        evidence = snapshot["evidence"]
+        if not set(TRANSFER_TERMS).issubset(evidence):
+            raise DomainError("DOSSIER_NO_TERMS", "截止时点尚未披露股权转让条款", 409)
+        amounts = quoted_amounts(request.question)
+        if (
+            amounts
+            and amounts[0].normalized()
+            != quoted_consideration(evidence["consideration"]["text"]).normalized()
+        ):
+            raise DomainError("DOSSIER_QUESTION_AMOUNT", "追问中的金额与公告约定对价不一致")
     identifier = uuid4().hex
     connection.execute(
         dossier_run.insert().values(
@@ -344,8 +412,9 @@ def execute_result(connection, storage, run, candidate=None):
         candidate = candidate or fixture_transfer_candidate(run)
         result["transfer"] = project_transfer(connection, storage, candidate.example)
     if run["kind"] == "question":
-        result["decision"] = "INSUFFICIENT"
-        result["reason"] = "公告披露了约定对价与履约条款，现有资料缺少交割和到账凭证。"
+        question = classify_transfer_question(run["question"])
+        result["decision"] = question.decision
+        result["reason"] = question.reason
         if not expanded:
             result["patch_id"] = propose_patch(connection, candidate)["id"]
     return result

@@ -7,6 +7,7 @@ from pydantic import Field
 
 from .documents import DomainError
 from .dossier import (
+    classify_transfer_question,
     evidence_keys,
     execute_result,
     finish_run,
@@ -42,11 +43,12 @@ async def run_live_dossier(engine, settings, dossier_id, request):
         config = replace(config, agent=agent)
     with engine.begin() as connection:
         run = start_run(connection, dossier_id, request, "live")
-    question = run["kind"] == "question"
+    question = classify_transfer_question(run["question"]) if run["kind"] == "question" else None
     task = (
-        "问题：" + run["question"] + "。核对约定对价、交割、支付三个条款。"
+        f"问题：{run['question']}。回答范围：{question.topic}。"
         "使用 submit_transfer_candidate 提交金额及三项证据键。"
-        "没有完成凭证时 decision 为 INSUFFICIENT。"
+        "明确披露约定对价时，对价问题为 SUPPORTED。"
+        "缺少完成凭证时，交割或到账问题为 INSUFFICIENT。"
         if question
         else "核验原合资协议是否仍适用。签约披露支持原协议，终止公告反驳继续推进。"
         "区分规划产能、实际投产及陈述主体。"
@@ -66,7 +68,7 @@ async def run_live_dossier(engine, settings, dossier_id, request):
             names = {call["tool"] for call in calls}
             expected = sorted(run["snapshot"]["evidence"][key]["id"] for key in evidence_keys(run))
             decision = (
-                "INSUFFICIENT" if question else run["snapshot"]["review"]["review"]["decision"]
+                question.decision if question else run["snapshot"]["review"]["review"]["decision"]
             )
             if (
                 "query_dossier_evidence" not in names

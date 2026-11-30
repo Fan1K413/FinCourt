@@ -49,7 +49,9 @@ interface Run {
 }
 interface Patch {
   id: string;
+  base_release: string;
   status: "DRAFT" | "READY_FOR_REVIEW" | "APPROVED" | "PUBLISHED" | "VALIDATION_FAILED" | "REJECTED";
+  validation_stale?: boolean;
   validation: {
     checks: { id: string; passed: boolean }[];
     new_case_error: { message: string } | null;
@@ -126,6 +128,12 @@ export function Lithium({ visible, openCitation, onImport }: {
   const run = selected ?? view?.runs.at(-1);
   const result = run?.result && "decision" in run.result ? run.result : null;
   const patch = view?.patch;
+  const patchBaseChanged = Boolean(patch && view && patch.base_release !== view.active_release);
+  const canValidate = patch && !patchBaseChanged &&
+    (patch.validation_stale || ["DRAFT", "VALIDATION_FAILED"].includes(patch.status));
+  const canAdvancePatch = patch && !patchBaseChanged && !patch.validation_stale;
+  const patchStatus = patch && (patchBaseChanged && !["PUBLISHED", "REJECTED"].includes(patch.status)
+    ? "基准版本已变化" : patch.validation_stale ? "待重新验证" : patchLabels[patch.status]);
   const latestReview = [...(view?.runs ?? [])].reverse().find(item => item.kind === "review" && item.status === "SUCCEEDED");
   const original = run?.comparison_id && view?.runs.find(item => item.id === run.comparison_id);
   const stage = sources?.next_stage;
@@ -153,8 +161,13 @@ export function Lithium({ visible, openCitation, onImport }: {
 
   async function changePatch(action: "validate" | "approve" | "publish") {
     if (!patch || !path) return;
-    await request("/api/ontology-patches/" + patch.id + "/" + action, {},
-      action === "validate" ? undefined : { Authorization: "Bearer " + token });
+    try {
+      await request("/api/ontology-patches/" + patch.id + "/" + action, {},
+        action === "validate" ? undefined : { Authorization: "Bearer " + token });
+    } catch (problem) {
+      await request<DossierView>(path).then(setView, () => {});
+      throw problem;
+    }
     setView(await request<DossierView>(path));
   }
 
@@ -277,21 +290,21 @@ export function Lithium({ visible, openCitation, onImport }: {
           <button disabled={busy || questionText.trim().length < 3}>核对交割和到账</button>
         </form>}
         {patch && <div className="result-section" data-dossier-patch={patch.status}>
-          <div className="comparison-heading"><h3>股权转让知识补丁</h3><span className="decision">{patchLabels[patch.status]}</span></div>
+          <div className="comparison-heading"><h3>股权转让知识补丁</h3><span className="decision">{patchStatus}</span></div>
           <p>约定对价 · 交割状态 · 到账状态</p>
           {patch.validation?.new_case_error && <p className="error">{patch.validation.new_case_error.message}</p>}
           {patch.validation && <details className="inline-details"><summary>回归检查</summary>
             <ul>{patch.validation.checks.map(check => <li key={check.id}>{check.id} · {check.passed ? "通过" : "失败"}</li>)}</ul>
           </details>}
           <div className="actions">
-            {["DRAFT", "VALIDATION_FAILED"].includes(patch.status) &&
-              <button disabled={busy} onClick={() => perform(() => changePatch("validate"))}>验证补丁</button>}
-            {["READY_FOR_REVIEW", "APPROVED"].includes(patch.status) && <label className="dossier-field">维护者口令
+            {canValidate && <button disabled={busy} onClick={() => perform(() => changePatch("validate"))}>
+              {patch.validation_stale ? "重新验证补丁" : "验证补丁"}</button>}
+            {canAdvancePatch && ["READY_FOR_REVIEW", "APPROVED"].includes(patch.status) && <label className="dossier-field">维护者口令
               <input type="password" autoComplete="off" value={token} onChange={event => setToken(event.target.value)} />
             </label>}
-            {patch.status === "READY_FOR_REVIEW" && <button disabled={busy || !token}
+            {canAdvancePatch && patch.status === "READY_FOR_REVIEW" && <button disabled={busy || !token}
               onClick={() => perform(() => changePatch("approve"))}>批准补丁</button>}
-            {patch.status === "APPROVED" && <button disabled={busy || !token}
+            {canAdvancePatch && patch.status === "APPROVED" && <button disabled={busy || !token}
               onClick={() => perform(() => changePatch("publish"))}>发布知识版本</button>}
           </div>
         </div>}

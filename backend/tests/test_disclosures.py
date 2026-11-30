@@ -54,20 +54,47 @@ def test_exact_cutoff_and_period():
         Amount(value="1", unit="yuan")
 
 
-@pytest.mark.parametrize("mutation", ["page", "quote", "value"])
-def test_invalid_citation_rolls_back_document(workspace, mutation):
+@pytest.mark.parametrize(
+    ("mutation", "value", "error"),
+    [
+        ("page", 2, "INVALID_CITATION"),
+        ("quote", "不存在的字句", "INVALID_CITATION"),
+        ("value", "9", "CITATION_VALUE_MISMATCH"),
+        ("unit", "yuan", "CITATION_UNIT_MISMATCH"),
+    ],
+)
+def test_invalid_citation_rolls_back_document(workspace, mutation, value, error):
     config, engine, client = workspace
     item = example_disclosures("SIMULATED")[0]
     content, media = demo_content(item)
     metadata = deepcopy(item["metadata"])
-    metadata["facts"][0][mutation] = {"page": 2, "quote": "不存在的字句", "value": "9"}[mutation]
+    metadata["facts"][0][mutation] = value
     with pytest.raises(DomainError) as caught:
         with engine.begin() as connection:
             import_document(connection, config.storage_dir, metadata, content, media)
-    assert caught.value.code == (
-        "CITATION_VALUE_MISMATCH" if mutation == "value" else "INVALID_CITATION"
-    )
+    assert caught.value.code == error
     assert client.get("/api/documents").json() == []
+
+
+def test_table_unit_and_row_unit_are_validated_against_cited_numbers(workspace):
+    config, engine, client = workspace
+    metadata = deepcopy(example_disclosures("SIMULATED")[0]["metadata"])
+    revenue, assets = metadata["facts"]
+    revenue["quote"] = "营业总收入 12,000.00 11,500.00 4.35%"
+    assets["quote"] = "总资产（元） 30,000.00"
+    content = f"币种：人民币 单位：人民币万元\n{revenue['quote']}\n{assets['quote']}".encode()
+    for bad_revenue in ({"unit": "yuan"}, {"value": "4.35"}):
+        incorrect = deepcopy(metadata)
+        incorrect["facts"][0].update(bad_revenue)
+        with pytest.raises(DomainError) as caught, engine.begin() as connection:
+            import_document(connection, config.storage_dir, incorrect, content, "text/plain")
+        assert caught.value.code == "CITATION_UNIT_MISMATCH"
+    assets["unit"] = "yuan"
+    with engine.begin() as connection:
+        import_document(connection, config.storage_dir, metadata, content, "text/plain")
+    facts = {item["id"]: item for item in evidence(client, "2025-03-01")["facts"]}
+    assert facts[revenue["id"]]["unit"] == "wan_yuan"
+    assert facts[assets["id"]]["unit"] == "yuan"
 
 
 def test_document_import_idempotent_and_immutable(workspace):

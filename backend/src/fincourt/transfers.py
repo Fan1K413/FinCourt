@@ -75,12 +75,16 @@ def verified_spans(connection, storage, references):
     return spans
 
 
+def quoted_amounts(text: str) -> list[Amount]:
+    return [
+        Amount(value=value.replace(",", "") + fraction, unit=UNITS[unit], currency="CNY")
+        for value, fraction, unit in MONEY.findall(re.sub(r"\s+", "", text))
+    ]
+
+
 def quoted_consideration(quote: str) -> Amount:
     text = re.sub(r"\s+", "", quote)
-    amounts = [
-        Amount(value=value.replace(",", "") + fraction, unit=UNITS[unit], currency="CNY")
-        for value, fraction, unit in MONEY.findall(text)
-    ]
+    amounts = quoted_amounts(text)
     if len(amounts) != 1 or not re.search(r"(?:股权)?转让(?:对价|价款|价格|总价)", text):
         raise DomainError("TRANSFER_CONSIDERATION", "引文未匹配股权转让约定对价")
     return amounts[0]

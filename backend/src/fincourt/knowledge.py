@@ -266,17 +266,24 @@ def validate_patch(connection: Connection, patch_id: str, storage: Path) -> dict
     return get_patch(connection, patch_id)
 
 
-def _require_current_validation(state, patch):
+def validation_is_current(state, patch) -> bool:
     validation = patch["validation"]
     if not validation or not validation["passed"]:
-        raise DomainError("VALIDATION_REQUIRED", "需要服务端通过的验证记录", 409)
+        return False
     expected = {
         **fingerprints(),
         "content_hash": digest(patch["payload"]),
         "base_release": state["active_release"],
         "data_revision": state["data_revision"],
     }
-    if any(validation[key] != value for key, value in expected.items()):
+    return all(validation.get(key) == value for key, value in expected.items())
+
+
+def _require_current_validation(state, patch):
+    validation = patch["validation"]
+    if not validation or not validation["passed"]:
+        raise DomainError("VALIDATION_REQUIRED", "需要服务端通过的验证记录", 409)
+    if not validation_is_current(state, patch):
         raise DomainError("VALIDATION_STALE", "知识版本、资料或验证规则已变化，请重新验证", 409)
     return validation
 

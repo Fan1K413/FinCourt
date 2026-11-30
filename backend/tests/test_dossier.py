@@ -79,6 +79,22 @@ def test_dossier_reads_company_labels_and_figures_from_case_data(workspace, monk
         "unit": "yuan",
         "currency": "CNY",
     }
+    price = run(client, path, "question", question="约定的股权转让对价是多少？")
+    assert price["result"]["decision"] == "SUPPORTED"
+    assert "对价" in price["result"]["reason"]
+    closing = run(client, path, "question", question="股权交割是否完成？")
+    assert closing["result"]["decision"] == "INSUFFICIENT"
+    assert "交割完成凭证" in closing["result"]["reason"]
+    assert "到账凭证" in answer["result"]["reason"]
+    for question, code in (
+        ("本季度的营业收入是多少？", "DOSSIER_QUESTION_SCOPE"),
+        ("营业收入是否已经到账？", "DOSSIER_QUESTION_SCOPE"),
+        ("800 万元股权转让款是否已经到账？", "DOSSIER_QUESTION_AMOUNT"),
+    ):
+        rejected = client.post(path + "/runs", json={"kind": "question", "question": question})
+        assert rejected.status_code == 422, rejected.text
+        assert rejected.json()["detail"]["code"] == code
+    assert len(client.get(path).json()["runs"]) == 3
 
 
 def test_dossier_preserves_review_and_replays_same_inputs_after_knowledge_release(
@@ -115,6 +131,17 @@ def test_dossier_preserves_review_and_replays_same_inputs_after_knowledge_releas
     assert client.post(patch + "/approve").status_code == 403
     headers = {"Authorization": "Bearer dossier-maintainer"}
     assert client.post(patch + "/approve", headers=headers).json()["status"] == "APPROVED"
+    assert client.get(path).json()["patch"]["validation_stale"] is False
+    import_stage(client, "clarification")
+    stale_patch = client.get(path).json()["patch"]
+    assert stale_patch["status"] == "APPROVED"
+    assert stale_patch["validation_stale"] is True
+    stale = client.post(patch + "/publish", headers=headers)
+    assert stale.status_code == 409
+    assert stale.json()["detail"]["code"] == "VALIDATION_STALE"
+    assert client.post(patch + "/validate").json()["status"] == "READY_FOR_REVIEW"
+    assert client.get(path).json()["patch"]["validation_stale"] is False
+    assert client.post(patch + "/approve", headers=headers).json()["status"] == "APPROVED"
     published = client.post(patch + "/publish", headers=headers).json()
     assert published["status"] == "PUBLISHED"
 
@@ -125,7 +152,6 @@ def test_dossier_preserves_review_and_replays_same_inputs_after_knowledge_releas
     assert replayed["result"]["transfer"]["closing"]["status"] == "UNVERIFIED"
     assert replayed["result"]["transfer"]["payment"]["status"] == "UNVERIFIED"
 
-    import_stage(client, "clarification")
     final = run(client, path, "review")
     assert final["result"]["clarification"]["speaker"] == "宁德时代"
     assert final["result"]["decision"] == "REFUTED"
@@ -152,6 +178,7 @@ def test_live_dossier_requires_actual_tool_calls_and_source_bound_candidate(work
     monkeypatch.setenv("FINCOURT_NEXENT_BASE_URL", "https://nexent.example")
     monkeypatch.setenv("FINCOURT_NEXENT_API_TOKEN", "mock-wire-only")
     monkeypatch.setenv("FINCOURT_NEXENT_AGENT_NAME", "fincourt")
+    monkeypatch.setenv("FINCOURT_NEXENT_DOSSIER_AGENT_NAME", "fincourt-dossier")
     monkeypatch.setenv("FINCOURT_NEXENT_RELEASE", "test")
     monkeypatch.setenv("FINCOURT_MCP_SECRET", "z" * 32)
     server = create_mcp(config, b"z" * 32, engine)
@@ -179,12 +206,13 @@ def test_live_dossier_requires_actual_tool_calls_and_source_bound_candidate(work
                 assert rejected.isError
                 accepted = await session.call_tool("submit_transfer_candidate", args)
                 assert not accepted.isError
-                decision = "INSUFFICIENT"
+                decision = "SUPPORTED" if "回答范围：约定对价" in query else "INSUFFICIENT"
             invoked.append(run_id)
 
             def wire(request):
                 assert request.url.path == "/nb/v1/chat/run"
                 assert json.loads(request.content)["metadata"]["fincourt_context"] == context
+                assert json.loads(request.content)["agent_name"] == agent_config.agent
                 answer = {
                     "decision": decision,
                     "evidence_ids": [span["id"] for span in evidence.values()],
@@ -209,12 +237,17 @@ def test_live_dossier_requires_actual_tool_calls_and_source_bound_candidate(work
         result = run(client, path, "question", question="这笔款到账了吗？")
         assert result["status"] == "SUCCEEDED", result
         assert result["mode"] == "live"
-        assert result["result"]["execution_config"] == "Nexent/test:fincourt"
+        assert result["result"]["execution_config"] == "Nexent/test:fincourt-dossier"
         assert {item["tool"] for item in result["tool_calls"]} == {
             "query_dossier_evidence",
             "submit_transfer_candidate",
         }
-        assert invoked == [terminated["id"], result["id"]]
+        monkeypatch.delenv("FINCOURT_NEXENT_DOSSIER_AGENT_NAME")
+        price = run(client, path, "question", question="约定对价是多少？")
+        assert price["status"] == "SUCCEEDED", price
+        assert price["result"]["decision"] == "SUPPORTED"
+        assert price["result"]["execution_config"] == "Nexent/test:fincourt"
+        assert invoked == [terminated["id"], result["id"], price["id"]]
 
         async def no_tools(*args):
             model = args[-1]
