@@ -30,15 +30,15 @@ export function EvidenceLink({ span, label, open }: {
   </button>;
 }
 
-export function TransferRecord({ record, open }: {
-  record: TransferProjection; open: (target: Location) => void;
+export function TransferRecord({ record, open, paymentLabel = "到账" }: {
+  record: TransferProjection; open: (target: Location) => void; paymentLabel?: string;
 }) {
   const amount = record.consideration.amount;
   return <>
     <div className="agreement-facts">
       <dl className="amount-slip"><dt>约定对价</dt><dd>{formatDecimal(amount.value)} {units[amount.unit]}</dd></dl>
       <dl className="amount-slip"><dt>交割</dt><dd>待核实</dd><dd className="meta">{record.closing.needed}</dd></dl>
-      <dl className="amount-slip"><dt>到账</dt><dd>待核实</dd><dd className="meta">{record.payment.needed}</dd></dl>
+      <dl className="amount-slip"><dt>{paymentLabel}</dt><dd>待核实</dd><dd className="meta">{record.payment.needed}</dd></dl>
     </div>
     <ul className="details-list excerpts">{record.citations.map((span, index) => <li key={span.id ?? span.start}>
       <blockquote>{span.text}</blockquote>

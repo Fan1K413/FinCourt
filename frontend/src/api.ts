@@ -1,8 +1,9 @@
 export async function request<T>(path: string, data?: unknown, headers?: Record<string, string>): Promise<T> {
+  const multipart = data instanceof FormData;
   const result = await fetch(path, data === undefined ? undefined : {
     method: "POST",
-    headers: { "Content-Type": "application/json", ...headers },
-    body: JSON.stringify(data),
+    headers: multipart ? headers : { "Content-Type": "application/json", ...headers },
+    body: multipart ? data : JSON.stringify(data),
   });
   if (!result.ok) {
     const body = await result.json().catch(() => null);

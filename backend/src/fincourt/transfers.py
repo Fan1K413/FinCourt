@@ -2,7 +2,9 @@ import re
 from typing import Annotated, Literal
 
 from pydantic import Field, model_validator
+from sqlalchemy import select
 
+from . import schema_v1 as db
 from .documents import DomainError, annotate_page, get_document, get_page, sha256
 from .models import Amount, Identifier, Input
 
@@ -88,6 +90,11 @@ def quoted_consideration(quote: str) -> Amount:
     if len(amounts) != 1 or not re.search(r"(?:股权)?转让(?:对价|价款|价格|总价)", text):
         raise DomainError("TRANSFER_CONSIDERATION", "引文未匹配股权转让约定对价")
     return amounts[0]
+
+
+def release_supports_transfer(connection, release_id: str) -> bool:
+    manifest = connection.scalar(select(db.release.c.manifest).where(db.release.c.id == release_id))
+    return TRANSFER in manifest.get("concepts", {})
 
 
 def project_transfer(connection, storage, case: TransferCase):

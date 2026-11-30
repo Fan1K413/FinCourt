@@ -15,6 +15,12 @@
 
 录制使用仓库外的键鼠工具，启动独立 SQLite 实例并操作正常工作台。复核意见与视频一同输出。
 
+### 加录多模态补证
+
+在案卷中打开「补充模拟凭证」，先导入付款流水 CSV，再追问到账。流水第 3 行与公告金额一致，结论仍为待补证。接着导入模拟到账扫描件 PNG，重复同一追问。程序核对公告编号、交易号、金额、日期和凭证状态，显示「模拟到账已核验」，并可分别打开流水所在行和扫描原件及 OCR 引文。「真实到账」继续显示公告所缺的凭证。导出复核意见后，历史记录仍可打开补证前的判断。
+
+CSV 表头依次是 `announcement_id,transaction_id,amount_cny,event_date,status`，流水状态为 `INITIATED`。PNG 逐行提供相同字段，标签写为 `ANNOUNCEMENT ID`、`TRANSACTION ID`、`AMOUNT CNY`、`EVENT DATE`、`STATUS`，分别用冒号分隔，状态为 `CREDITED`，日期使用 `YYYY-MM-DD`。录制目录提供本案的两份模拟文件。Windows 使用系统英文 OCR，容器镜像内置 Tesseract。
+
 ## 已验证的知识版本演示
 
 安装 [README](README.md#本地运行) 中的依赖，为启动工作台的进程设置 `FINCOURT_ADMIN_TOKEN`，然后执行以下命令。

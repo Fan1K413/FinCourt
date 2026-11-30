@@ -7,11 +7,17 @@ from pydantic import Field, model_validator
 from sqlalchemy import select
 
 from . import lithium
-from . import schema_v1 as db
 from .documents import DomainError, annotate_page, digest, get_page
 from .knowledge import current_state, get_patch, lock_state, propose_patch, validation_is_current
 from .models import Decision, Identifier, Input, utc_now
 from .schema_v7 import dossier, dossier_run, dossier_tool
+from .settlement import (
+    attach_asset,
+    check_settlement,
+    dossier_assets,
+    parse_asset,
+    verify_settlement_citation,
+)
 from .transfers import (
     MONEY,
     TRANSFER,
@@ -20,6 +26,7 @@ from .transfers import (
     project_transfer,
     quoted_amounts,
     quoted_consideration,
+    release_supports_transfer,
     verified_spans,
 )
 
@@ -34,6 +41,7 @@ QUESTION_STATUS_END = r"(?:了)?(?:吗|么|没有)?"
 
 class TransferQuestion(NamedTuple):
     pattern: str
+    focus: str
     topic: str
     decision: Decision
     reason: str
@@ -43,6 +51,7 @@ TRANSFER_QUESTIONS = (
     TransferQuestion(
         r"(?:(?:股权)?转让的?)?(?:约定的?)?(?:对价|价款|价格|金额|款项?)"
         r"(?:是?多少(?:钱)?|为多少|是什么)",
+        "consideration",
         "约定对价",
         "SUPPORTED",
         "公告明确披露了协议约定的股权转让对价。",
@@ -51,6 +60,7 @@ TRANSFER_QUESTIONS = (
         rf"(?:(?:股权)?转让的?)?(?:股权)?(?:{QUESTION_STATUS_START}(?:完成)?交割"
         rf"|交割{QUESTION_STATUS_START}完成)"
         rf"{QUESTION_STATUS_END}",
+        "closing",
         "交割是否完成",
         "INSUFFICIENT",
         "公告约定了交割条件，现有资料缺少交割完成凭证。",
@@ -58,6 +68,7 @@ TRANSFER_QUESTIONS = (
     TransferQuestion(
         rf"(?:(?:股权)?转让的?)?交割[、和及与](?:到账|付款)(?:是否|有没有)?"
         rf"(?:都|均)?(?:已经|已)?完成{QUESTION_STATUS_END}",
+        "closing_and_payment",
         "交割和到账是否完成",
         "INSUFFICIENT",
         "公告披露了交割与付款条款，现有资料缺少交割和到账凭证。",
@@ -65,6 +76,7 @@ TRANSFER_QUESTIONS = (
     TransferQuestion(
         rf"(?:{QUESTION_AMOUNT})?(?:(?:股权)?转让(?:款项?|价款|对价|价|金额)|(?:股权)?款项?|价款|对价)?"
         rf"{QUESTION_STATUS_START}(?:到[账帐]|收款|支付|付款|付清){QUESTION_STATUS_END}",
+        "payment",
         "转让款是否到账",
         "INSUFFICIENT",
         "公告披露了付款约定，现有资料缺少到账凭证。",
@@ -154,7 +166,9 @@ def _snapshot(connection, entry, as_of):
     events = lithium.relationship_events(connection, case["id"])
     if not events:
         raise DomainError("DOSSIER_NO_DISCLOSURE", "先导入签署公告后再重审", 409)
-    boundary = as_of or date.fromisoformat(events[-1]["published_date"])
+    assets = dossier_assets(connection, entry["id"])
+    latest = max([events[-1]["published_date"], *(asset["published_date"] for asset in assets)])
+    boundary = as_of or date.fromisoformat(latest)
     review = lithium.replay({**case, "holdings": holdings}, events, boundary)
     if not review["events"]:
         raise DomainError("DOSSIER_NO_DISCLOSURE", "截止时点没有已公开的案卷公告", 409)
@@ -186,7 +200,38 @@ def _snapshot(connection, entry, as_of):
         "review": review,
         "evidence": evidence,
     }
+    consideration = evidence.get("consideration")
+    if consideration and assets:
+        published = next(
+            event["published_date"]
+            for event in review["events"]
+            if event["document_id"] == consideration["document_id"]
+        )
+        settlement = check_settlement(assets, consideration, boundary.isoformat(), published)
+        if settlement:
+            manifest["settlement"] = settlement
+            for item in settlement["evidence"]:
+                evidence[f"settlement_{item['modality']}"] = item["citation"]
     return {**manifest, "id": digest(manifest)}
+
+
+def import_dossier_asset(engine, storage, dossier_id, modality, data):
+    parsed = parse_asset(data, modality)
+    with engine.begin() as connection:
+        lock_state(connection)
+        entry = get_dossier(connection, dossier_id)
+        snapshot = _snapshot(connection, entry, None)
+        consideration = snapshot["evidence"].get("consideration")
+        if not consideration:
+            raise DomainError("DOSSIER_NO_TERMS", "导入终止公告后才能补充付款凭证", 409)
+        published = next(
+            date.fromisoformat(event["published_date"])
+            for event in snapshot["review"]["events"]
+            if event["document_id"] == consideration["document_id"]
+        )
+        return attach_asset(
+            connection, storage, dossier_id, modality, parsed, data, consideration, published
+        )
 
 
 def get_run(connection, run_id):
@@ -237,6 +282,7 @@ def dossier_detail(connection, dossier_id):
         "runs": entries,
         "patch": patch,
         "active_release": state["active_release"],
+        "assets": dossier_assets(connection, dossier_id),
     }
 
 
@@ -289,7 +335,13 @@ def evidence_keys(run):
     snapshot = run["snapshot"]
     available = snapshot["evidence"]
     if run["kind"] == "question":
-        return TRANSFER_TERMS
+        question = classify_transfer_question(run["question"])
+        extras = (
+            tuple(key for key in available if key.startswith("settlement_"))
+            if question.focus in {"payment", "closing_and_payment"}
+            else ()
+        )
+        return (*TRANSFER_TERMS, *extras)
     primary = snapshot["review"]["relationship_state"]
     return tuple(
         key
@@ -309,8 +361,18 @@ def read_evidence(connection, storage, run):
     keys = evidence_keys(run)
     for key in keys:
         citation = evidence[key]
-        verified_spans(connection, storage, [_reference(citation)])
+        if key.startswith("settlement_"):
+            verify_settlement_citation(connection, storage, citation)
+        else:
+            verified_spans(connection, storage, [_reference(citation)])
     return {key: evidence[key] for key in keys}
+
+
+def question_decision(run, question: TransferQuestion) -> Decision:
+    settlement = run["snapshot"].get("settlement")
+    if question.focus == "payment" and settlement and settlement["status"] == "CREDITED":
+        return "SUPPORTED"
+    return question.decision
 
 
 def _reference(citation):
@@ -397,10 +459,7 @@ def execute_result(connection, storage, run, candidate=None):
         if review["relationship_state"] == "TERMINATED"
         else "签约公告披露双方签署合资经营协议。"
     )
-    release = connection.scalar(
-        select(db.release.c.manifest).where(db.release.c.id == run["release_id"])
-    )
-    expanded = TRANSFER in release.get("concepts", {})
+    expanded = release_supports_transfer(connection, run["release_id"])
     result = {
         "decision": review["review"]["decision"],
         "reason": reason,
@@ -413,8 +472,23 @@ def execute_result(connection, storage, run, candidate=None):
         result["transfer"] = project_transfer(connection, storage, candidate.example)
     if run["kind"] == "question":
         question = classify_transfer_question(run["question"])
-        result["decision"] = question.decision
+        result["decision"] = question_decision(run, question)
         result["reason"] = question.reason
+        settlement = snapshot.get("settlement")
+        if settlement and question.focus in {"payment", "closing_and_payment"}:
+            result["settlement"] = settlement
+            if settlement["status"] == "CREDITED":
+                result["reason"] = (
+                    "模拟付款流水和到账扫描件一致。"
+                    if question.focus == "payment"
+                    else "已匹配模拟到账凭证，交割仍缺完成凭证。"
+                )
+            elif len(settlement["evidence"]) == 2:
+                result["reason"] = "两份模拟凭证未能匹配同一笔交易。"
+            elif settlement["evidence"][0]["modality"] == "ledger":
+                result["reason"] = "已找到模拟付款流水，仍缺少相匹配的到账扫描件。"
+            else:
+                result["reason"] = "已找到模拟到账扫描件，仍缺少相匹配的付款流水。"
         if not expanded:
             result["patch_id"] = propose_patch(connection, candidate)["id"]
     return result
@@ -461,15 +535,20 @@ def report(run):
         )
     if result["clarification"]:
         lines.append(f"- 补充说明主体：{result['clarification']['speaker']}")
+    if settlement := result.get("settlement"):
+        status = "已匹配付款流水与扫描件" if settlement["status"] == "CREDITED" else "待补证"
+        lines.append(f"- 模拟到账核验：{status}。付款流水和扫描件为模拟资料。")
     lines.extend(["", "## 原文定位", ""])
     sources = {event["document_id"]: event for event in review["events"]}
     for key, span in snapshot["evidence"].items():
-        source = sources[span["document_id"]]
+        if key.startswith("settlement_") and not settlement:
+            continue
+        source = sources.get(span["document_id"], {"title": "模拟付款凭证", "source_url": None})
         lines.extend(
             [
                 f"- {key} · {source['title']} · 第 {span['page']} 页 · "
                 f"字符 {span['start']}–{span['end']} · 解析版本 {span['parse_version']}",
-                f"  {source['source_url'] or source['document_id']}",
+                f"  {source['source_url'] or span['document_id']}",
                 "  > " + span["text"].replace("\n", " "),
             ]
         )

@@ -12,6 +12,7 @@ from .dossier import (
     execute_result,
     finish_run,
     fixture_transfer_candidate,
+    question_decision,
     read_evidence,
     run_tools,
     start_run,
@@ -49,6 +50,8 @@ async def run_live_dossier(engine, settings, dossier_id, request):
         "使用 submit_transfer_candidate 提交金额及三项证据键。"
         "明确披露约定对价时，对价问题为 SUPPORTED。"
         "缺少完成凭证时，交割或到账问题为 INSUFFICIENT。"
+        "如果有 settlement_ledger 和 settlement_receipt，核对模拟交易号、公告、金额和时间。"
+        "两份模拟凭证一致时，仅核对到账的问题为 SUPPORTED。"
         if question
         else "核验原合资协议是否仍适用。签约披露支持原协议，终止公告反驳继续推进。"
         "区分规划产能、实际投产及陈述主体。"
@@ -68,7 +71,9 @@ async def run_live_dossier(engine, settings, dossier_id, request):
             names = {call["tool"] for call in calls}
             expected = sorted(run["snapshot"]["evidence"][key]["id"] for key in evidence_keys(run))
             decision = (
-                question.decision if question else run["snapshot"]["review"]["review"]["decision"]
+                question_decision(run, question)
+                if question
+                else run["snapshot"]["review"]["review"]["decision"]
             )
             if (
                 "query_dossier_evidence" not in names

@@ -398,6 +398,14 @@ main {
 }
 .timeline-item[aria-pressed="true"]::before { background: var(--accent); border-color: var(--accent); }
 
+.source-scan {
+  display: block;
+  max-width: 100%;
+  max-height: 19rem;
+  height: auto;
+  margin: 1rem auto;
+  object-fit: contain;
+}
 .page-bar {
   display: grid;
   grid-template-columns: 1fr auto 1fr;

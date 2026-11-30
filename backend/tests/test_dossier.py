@@ -172,6 +172,62 @@ def test_dossier_preserves_review_and_replays_same_inputs_after_knowledge_releas
         assert marker in report.text
 
 
+def test_dossier_checks_simulated_settlement_across_two_modalities(workspace, monkeypatch):
+    _, _, client = workspace
+    arrange_case(monkeypatch)
+    path = open_case(client)
+    other = open_case(client, "balanced")
+    import_stage(client, "termination")
+    question = "约定的 787.03 万元股权转让款是否已经到账？"
+    before = run(client, path, "question", question=question)
+    assert before["result"]["decision"] == "INSUFFICIENT"
+    assert "settlement" not in before["snapshot"]
+    ledger = (
+        "announcement_id,transaction_id,amount_cny,event_date,status\n"
+        "cninfo-1214539593,OTHER2022,17500,2022-09-08,INITIATED\n"
+        "cninfo-1214539593,TEST2022,7870300,2022-09-08,INITIATED\n"
+    ).encode()
+    file = {"file": ("ledger.csv", ledger, "text/csv")}
+    uploaded = client.post(path + "/assets/ledger", files=file)
+    assert uploaded.status_code == 201, uploaded.text
+    assert client.post(path + "/assets/ledger", files=file).json() == uploaded.json()
+    pending = run(client, path, "question", question=question)
+    assert pending["result"]["decision"] == "INSUFFICIENT"
+    assert pending["result"]["settlement"]["evidence"][0]["row"] == 3
+
+    text = (
+        "DEMO RECEIPT\nANNOUNCEMENT ID: CNINFO-1214539593\n"
+        "TRANSACTION ID: TEST2022\nAMOUNT CNY: 7870300.00\n"
+        "EVENT DATE: 2022-09-09\nSTATUS: CREDITED"
+    )
+    monkeypatch.setattr(
+        "fincourt.settlement.read_scan",
+        lambda data: text if data == b"matching" else text.replace("TEST2022", "DIFFERENT"),
+    )
+    for scan in (b"mismatched", b"matching"):
+        response = client.post(
+            path + "/assets/receipt", files={"file": ("receipt.png", scan, "image/png")}
+        )
+        assert response.status_code == 201, response.text
+        file_path = "/api/documents/" + response.json()["id"] + "/file"
+        assert client.get(file_path).content == scan
+        checked = run(client, path, "question", question=question)
+        expected = "SUPPORTED" if scan == b"matching" else "INSUFFICIENT"
+        assert checked["result"]["decision"] == expected
+
+    settlement = checked["result"]["settlement"]
+    assert settlement["status"] == "CREDITED"
+    assert [item["modality"] for item in settlement["evidence"]] == ["ledger", "receipt"]
+    assert checked["result"]["transfer"]["payment"]["status"] == "UNVERIFIED"
+    earlier = run(client, path, "question", question=question, as_of="2022-09-08")
+    assert earlier["result"]["decision"] == "INSUFFICIENT"
+    assert run(client, other, "question", question=question)["result"]["decision"] == "INSUFFICIENT"
+    assert client.get(path + "/runs/" + before["id"]).json() == before
+    report = client.get(path + "/runs/" + checked["id"] + "/report")
+    assert report.status_code == 200
+    assert "模拟资料" in report.text and "TEST2022" in report.text
+
+
 def test_live_dossier_requires_actual_tool_calls_and_source_bound_candidate(workspace, monkeypatch):
     config, engine, _ = workspace
     arrange_case(monkeypatch)

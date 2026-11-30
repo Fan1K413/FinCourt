@@ -12,6 +12,12 @@ interface CaseStatus {
   history: { as_of: string; event_type: string }[];
 }
 interface DossierEntry { id: string; portfolio_id: string; rationale: string }
+type AssetModality = "ledger" | "receipt";
+interface DossierAsset {
+  id: string;
+  title: string;
+  published_date: string;
+}
 interface RunResult {
   decision: Decision;
   reason: string;
@@ -21,6 +27,10 @@ interface RunResult {
   };
   transfer: TransferProjection | null;
   clarification: { speaker: string; citation: EvidenceSpan } | null;
+  settlement?: {
+    status: "CREDITED" | "UNVERIFIED";
+    evidence: { modality: AssetModality; row: number | null; citation: EvidenceSpan }[];
+  };
   execution_config?: string;
 }
 interface Run {
@@ -61,6 +71,7 @@ interface DossierView extends DossierEntry {
   runs: Run[];
   patch: Patch | null;
   active_release: string;
+  assets: DossierAsset[];
 }
 interface Dossiers {
   portfolios: { id: string; name: string }[];
@@ -94,6 +105,7 @@ export function Lithium({ visible, openCitation, onImport }: {
   const [portfolio, setPortfolio] = useState<string | null>(null);
   const [rationale, setRationale] = useState("");
   const [question, setQuestion] = useState<string | null>(null);
+  const [assetModality, setAssetModality] = useState<AssetModality>("ledger");
   const [token, setToken] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -139,7 +151,7 @@ export function Lithium({ visible, openCitation, onImport }: {
   const stage = sources?.next_stage;
   const selectedPortfolio = portfolio ?? overview?.portfolios[0]?.id ?? "";
   const questionText = question ?? overview?.default_question ?? "";
-  const cutoff = sources?.history.at(-1)?.as_of;
+  const cutoff = [sources?.history.at(-1)?.as_of ?? "", ...(view?.assets ?? []).map(asset => asset.published_date)].sort().at(-1) || undefined;
   const canReview = Boolean(view && cutoff);
   const canQuestion = Boolean(view && sources?.history.some(item => item.event_type === "TERMINATED"));
   const evidence = run?.snapshot.review.events.find(item => item.citation.id === run.snapshot.review.review.evidence_id);
@@ -157,6 +169,14 @@ export function Lithium({ visible, openCitation, onImport }: {
     onImport();
     const date = updated.history.at(-1)?.as_of;
     if (date) await start({ kind: "review", as_of: date });
+  }
+
+  async function uploadAsset(form: HTMLFormElement) {
+    if (!path) return;
+    await request<DossierAsset>(path + "/assets/" + assetModality, new FormData(form));
+    form.reset();
+    setView(await request<DossierView>(path));
+    onImport();
   }
 
   async function changePatch(action: "validate" | "approve" | "publish") {
@@ -273,7 +293,14 @@ export function Lithium({ visible, openCitation, onImport }: {
             <p>知识版本 {original.release_id.slice(0, 12)} → {run.release_id.slice(0, 12)}</p>
             <p>{result.transfer ? "增加独立的交割与到账待核实项。" : "当前结构仍只记录合作关系。"}</p>
           </div>}
-          {result.transfer && <TransferRecord record={result.transfer} open={openCitation} />}
+          {result.transfer && <TransferRecord record={result.transfer} open={openCitation}
+            paymentLabel={result.settlement ? "真实到账" : undefined} />}
+          {result.settlement && <div className="dossier-note">
+            <h3>{result.settlement.status === "CREDITED" ? "模拟到账已核验" : "模拟到账待补证"}</h3>
+            {result.settlement.evidence.map(item => <EvidenceLink
+              key={item.citation.id} span={item.citation} open={openCitation}
+              label={item.modality === "ledger" ? "模拟付款流水 · 第 " + item.row + " 行" : "模拟到账扫描件 · OCR 原文"} />)}
+          </div>}
           {result.execution_config && <details className="inline-details"><summary>Nexent 工具轨迹</summary>
             <p className="meta">{result.execution_config}</p>
             <ul>{run.tool_calls?.map(call => <li key={call.id}>{call.tool}</li>)}</ul>
@@ -289,6 +316,27 @@ export function Lithium({ visible, openCitation, onImport }: {
           </label>
           <button disabled={busy || questionText.trim().length < 3}>核对交割和到账</button>
         </form>}
+        {canQuestion && <details className="result-section inline-details" data-dossier-assets>
+          <summary>补充模拟凭证</summary>
+          <form className="dossier-form" onSubmit={event => {
+            event.preventDefault();
+            const form = event.currentTarget;
+            perform(() => uploadAsset(form));
+          }}>
+            <label className="dossier-field">凭证类型
+              <select value={assetModality} disabled={busy} onChange={event => setAssetModality(event.target.value as AssetModality)}>
+                <option value="ledger">付款流水 CSV</option>
+                <option value="receipt">到账扫描件 PNG</option>
+              </select>
+            </label>
+            <label className="dossier-field">文件
+              <input key={assetModality} type="file" name="file" accept={assetModality === "ledger" ? ".csv,text/csv" : ".png,image/png"} required />
+            </label>
+            <button disabled={busy}>导入模拟凭证</button>
+          </form>
+          {view?.assets.length ? <ul className="details-list">{view.assets.map(asset =>
+            <li key={asset.id}>{asset.title} <time className="meta">{asset.published_date}</time></li>)}</ul> : null}
+        </details>}
         {patch && <div className="result-section" data-dossier-patch={patch.status}>
           <div className="comparison-heading"><h3>股权转让知识补丁</h3><span className="decision">{patchStatus}</span></div>
           <p>约定对价 · 交割状态 · 到账状态</p>

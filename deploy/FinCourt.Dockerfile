@@ -7,6 +7,9 @@ COPY frontend/ ./
 RUN pnpm build
 
 FROM python:3.12-slim-bookworm
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends tesseract-ocr \
+    && rm -rf /var/lib/apt/lists/*
 ARG FINCOURT_IMAGE_SOURCE=https://github.com/Fan1K413/FinCourt
 ARG FINCOURT_IMAGE_REVISION
 LABEL org.opencontainers.image.source=$FINCOURT_IMAGE_SOURCE \

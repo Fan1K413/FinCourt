@@ -34,6 +34,7 @@ from .dossier import (
     create_dossier,
     dossier_detail,
     get_run,
+    import_dossier_asset,
     list_dossiers,
     report,
     run_tools,
@@ -56,6 +57,7 @@ from .mcp_tools import tool_history
 from .models import Cutoff, DocumentInput, Identifier, SourceKind
 from .nexent import run_live
 from .reviews import ReviewInput, get_review, review_history, run_review
+from .settlement import MAX_ASSET_BYTES
 
 
 class EvidenceQuery(Cutoff):
@@ -236,6 +238,13 @@ def create_app(configuration: Settings | None = None) -> FastAPI:
     def dossier(dossier_id: Identifier):
         with engine.connect() as connection:
             return dossier_detail(connection, dossier_id)
+
+    @app.post("/api/lithium-dossiers/{dossier_id}/assets/{modality}", status_code=201)
+    def upload_dossier_asset(
+        dossier_id: Identifier, modality: Literal["ledger", "receipt"], file: UploadFile = File()
+    ):
+        data = file.file.read(MAX_ASSET_BYTES + 1)
+        return import_dossier_asset(engine, config.storage_dir, dossier_id, modality, data)
 
     @app.post("/api/lithium-dossiers/{dossier_id}/runs", status_code=201)
     async def new_dossier_run(dossier_id: Identifier, payload: DossierRunInput):

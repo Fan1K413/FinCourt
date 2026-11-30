@@ -165,7 +165,13 @@ def _old_fact(connection: Connection, fact_id: str):
 
 
 def import_document(
-    connection: Connection, directory: Path, metadata, data: bytes, media_type: str
+    connection: Connection,
+    directory: Path,
+    metadata,
+    data: bytes,
+    media_type: str,
+    *,
+    extracted_pages: tuple[str, list[str]] | None = None,
 ) -> dict:
     item = DocumentInput.model_validate(metadata)
     if not data or len(data) > MAX_FILE:
@@ -191,7 +197,7 @@ def import_document(
         store_bytes(directory, file_hash, data)
         return get_document(connection, item.id)
 
-    version, pages = parse_pages(data, media_type)
+    version, pages = extracted_pages or parse_pages(data, media_type)
     connection.execute(
         knowledge_state.update()
         .where(knowledge_state.c.id == 1)

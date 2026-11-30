@@ -102,6 +102,7 @@ jobs:
           SQL
       - name: Check the workbench and fixture review
         run: |
+          docker compose exec -T fincourt-app tesseract --list-langs | grep -Fx eng
           python3 - <<'PY'
           import json
           from urllib.request import Request, urlopen

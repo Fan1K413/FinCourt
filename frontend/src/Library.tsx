@@ -157,10 +157,12 @@ export function Library({ documents, location, visible, onImport }: {
               <p className="sheet-meta">{sourceLabels[file.source_kind]} {file.source_kind === "REAL" && <span>{file.subject}</span>} <time dateTime={file.published_date}>{file.published_date}</time></p>
               <h2>{file.title}</h2>
               <div className="actions">
-                <a href={"/api/documents/" + encodeURIComponent(file.id) + "/file#page=" + selected.page} target="_blank" rel="noreferrer">原文件 <span aria-hidden="true">↗</span></a>
+                <a href={"/api/documents/" + encodeURIComponent(file.id) + "/file" + (file.media_type === "application/pdf" ? "#page=" + selected.page : "")} target="_blank" rel="noreferrer">原文件 <span aria-hidden="true">↗</span></a>
                 {file.source_url && <a href={file.source_url} target="_blank" rel="noreferrer">来源 <span aria-hidden="true">↗</span></a>}
               </div>
             </header>
+            {file.media_type === "image/png" && <img className="source-scan"
+              src={"/api/documents/" + encodeURIComponent(file.id) + "/file"} alt={file.title} />}
             <div className="page-bar">
               <button className="quiet" disabled={selected.page <= 1} onClick={() => setSelected({ document: file.id, version: parsed.version, page: selected.page - 1 })}><span aria-hidden="true">← </span>上一页</button>
               <span>第 {selected.page} / {parsed.page_count} 页</span>
