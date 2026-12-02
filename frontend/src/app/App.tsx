@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { request, type Disclosure } from "../api";
+import { QuickLookSheet } from "../components/evidence/QuickLookSheet";
 import { ErrorState } from "../components/ui/States";
 import { useRoute, type WorkspaceTab } from "../lib/router";
 import { MarketingPage } from "../marketing/MarketingPage";
@@ -20,6 +21,7 @@ export function App() {
   const [target, setTarget] = useState<{ claim: string; run: string } | null>(null);
   const [externalEventId, setExternalEventId] = useState<string | undefined>(undefined);
   const [location, setLocation] = useState<Location | null>(null);
+  const [quickLookLoc, setQuickLookLoc] = useState<Location | null>(null);
   const [citationOrigin, setCitationOrigin] = useState<WorkspaceTab | null>(null);
 
   const activeTab: WorkspaceTab = route.area === "workspace" ? route.tab : "overview";
@@ -48,6 +50,7 @@ export function App() {
   }, [route.area, activeTab]);
 
   function openCitation(place: Location) {
+    setQuickLookLoc(null);
     setCitationOrigin(activeTab);
     setLocation(place);
     navigateTab("library");
@@ -123,6 +126,7 @@ export function App() {
           target={target}
           revision={revision}
           openCitation={openCitation}
+          onQuickLook={place => setQuickLookLoc(place)}
         />
       </div>
 
@@ -172,6 +176,13 @@ export function App() {
           openCitation={openCitation}
         />
       </div>
+
+      <QuickLookSheet
+        location={quickLookLoc}
+        documents={documents}
+        onClose={() => setQuickLookLoc(null)}
+        onOpenLibrary={openCitation}
+      />
     </WorkspaceShell>
   );
 }

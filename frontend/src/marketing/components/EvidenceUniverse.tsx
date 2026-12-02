@@ -93,7 +93,7 @@ export function EvidenceUniverse() {
   const activeNode = NODES.find(n => n.id === activeId) ?? NODES[0];
 
   return (
-    <div className="mk-universe-card">
+    <div className="mk-universe-card optic-glass">
       <div className="mk-universe-topbar">
         <div className="mk-universe-badges">
           <span className="mk-demo-pill">演示案例 · 观典防务 (688287) 公开公告</span>

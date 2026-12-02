@@ -44,7 +44,7 @@ function DeltaDumbbell({ beforeVal, afterVal }: { beforeVal: number; afterVal: n
   return (
     <div className="fc-delta-bar" aria-hidden="true">
       <svg viewBox="0 0 300 32" preserveAspectRatio="none">
-        <line x1="16" y1="16" x2="284" y2="16" stroke="#DCE3EF" strokeWidth="3" strokeLinecap="round" />
+        <line x1="16" y1="16" x2="284" y2="16" stroke="var(--line-default)" strokeWidth="3" strokeLinecap="round" />
         <line
           x1={Math.min(x1, x2)}
           y1="16"
@@ -55,7 +55,7 @@ function DeltaDumbbell({ beforeVal, afterVal }: { beforeVal: number; afterVal: n
           strokeLinecap="round"
         />
         <circle cx={x1} cy="16" r="5" fill="#64748B" />
-        <circle cx={x2} cy="16" r="5.5" fill={afterVal < beforeVal ? "#BE185D" : "#15803D"} />
+        <circle cx={x2} cy="16" r="5.5" fill={afterVal < beforeVal ? "var(--delta-pink)" : "#15803D"} />
       </svg>
     </div>
   );
@@ -263,15 +263,7 @@ export function Impact({
                       const outcome = review?.result;
                       const before = outcome?.change?.previous_decision;
                       return (
-                        <li
-                          key={item.claim_id}
-                          style={{
-                            padding: "0.85rem 1rem",
-                            borderRadius: "var(--radius-sm)",
-                            border: "1px solid var(--line-default)",
-                            background: "#FAFBFD",
-                          }}
-                        >
+                        <li key={item.claim_id} className="fc-affected-claim-card">
                           {review ? (
                             <button
                               type="button"

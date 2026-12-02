@@ -1,74 +1,80 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { ModeBadge } from "../../components/ui/Badge";
 import {
   ActivityIcon,
   ArrowLeftIcon,
   BookOpenIcon,
-  BrandMark,
   CloseIcon,
   GitBranchIcon,
   InfoIcon,
   LayersIcon,
   LayoutGridIcon,
-  MenuIcon,
-  PanelLeftIcon,
   SparklesIcon,
 } from "../../components/ui/Icons";
+import { LiquidGlassFilters } from "../../components/ui/LiquidGlassFilters";
+import { useProximityGlow } from "../../lib/liquidGlass";
 import type { WorkspaceTab } from "../../lib/router";
+import { CornerPizzaWheel, type WheelNavItem } from "./CornerPizzaWheel";
 
-export interface NavItem {
-  id: WorkspaceTab;
-  panelId: string;
-  label: string;
-  title: string;
-  icon: ReactNode;
-}
-
-export const WORKSPACE_NAV: NavItem[] = [
+export const WORKSPACE_NAV: WheelNavItem[] = [
   {
     id: "overview",
     panelId: "overview",
-    label: "总览",
+    label: "研究总览",
+    shortLabel: "总览",
     title: "研究总览",
-    icon: <LayoutGridIcon size={17} />,
+    description: "研究总览 · 非对称液态 Bento 舞台",
+    icon: <LayoutGridIcon size={15} />,
   },
   {
     id: "reviews",
     panelId: "reviews",
     label: "观点审查",
+    shortLabel: "观点审查",
     title: "观点审查",
-    icon: <SparklesIcon size={17} />,
+    description: "观点审查 · 判断依据、公式链与历史快照",
+    icon: <SparklesIcon size={15} />,
   },
   {
     id: "library",
     panelId: "library",
     label: "资料库",
+    shortLabel: "资料库",
     title: "资料库",
-    icon: <BookOpenIcon size={17} />,
+    description: "资料库 · 悬浮纸张阅读与原文高亮定位",
+    icon: <BookOpenIcon size={15} />,
   },
   {
     id: "impact",
     panelId: "impact",
     label: "变化影响",
+    shortLabel: "变化影响",
     title: "变化影响",
-    icon: <ActivityIcon size={17} />,
+    description: "变化影响 · 字段更正对比与固定观点保护",
+    icon: <ActivityIcon size={15} />,
   },
   {
     id: "dossiers",
     panelId: "lithium",
     label: "产业链案卷",
+    shortLabel: "产业链",
     title: "产业链案卷",
-    icon: <LayersIcon size={17} />,
+    description: "产业链案卷 · 阶段时间线与对价交割核验",
+    icon: <LayersIcon size={15} />,
   },
   {
     id: "knowledge",
     panelId: "knowledge",
     label: "知识版本",
+    shortLabel: "知识版本",
     title: "知识版本",
-    icon: <GitBranchIcon size={17} />,
+    description: "知识版本 · 候选补丁差异审批与安全回滚",
+    icon: <GitBranchIcon size={15} />,
   },
 ];
+
+type GlassTheme = "light" | "dark";
 
 export function WorkspaceShell({
   activeTab,
@@ -85,159 +91,119 @@ export function WorkspaceShell({
   onGoMarketing: () => void;
   children: ReactNode;
 }) {
-  const [collapsed, setCollapsed] = useState(false);
-  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [glassTheme, setGlassTheme] = useState<GlassTheme>(() => {
+    try {
+      return window.localStorage.getItem("fincourt-glass-theme-v2") === "light" ? "light" : "dark";
+    } catch {
+      return "dark";
+    }
+  });
+  const [wheelPinned, setWheelPinned] = useState(false);
+  const [wheelOpen, setWheelOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
+
+  useProximityGlow(true);
 
   const currentNav = WORKSPACE_NAV.find(item => item.id === activeTab) ?? WORKSPACE_NAV[0];
 
-  function handleSelect(tab: WorkspaceTab) {
-    setDrawerOpen(false);
-    onSelectTab(tab);
-  }
+  useEffect(() => {
+    document.documentElement.setAttribute("data-theme", glassTheme);
+    document.documentElement.setAttribute("data-module", activeTab);
+    try {
+      window.localStorage.setItem("fincourt-glass-theme-v2", glassTheme);
+    } catch {
+      // Ignore storage failures
+    }
+    return () => {
+      document.documentElement.removeAttribute("data-theme");
+      document.documentElement.removeAttribute("data-module");
+    };
+  }, [glassTheme, activeTab]);
 
   return (
     <div
       className="ws-shell"
-      data-collapsed={collapsed}
-      data-drawer-open={drawerOpen}
+      data-theme={glassTheme}
+      data-module={activeTab}
+      data-wheel-pinned={wheelPinned}
+      data-wheel-open={wheelOpen}
     >
-      <div
-        className="ws-drawer-backdrop"
-        aria-hidden="true"
-        onClick={() => setDrawerOpen(false)}
+      <LiquidGlassFilters />
+
+      {/* Liquid Glass Multi-Orb + Living Caustic & Optical Coordinate Stage */}
+      <div className="liquid-stage" aria-hidden="true">
+        <div className="liquid-orb orb-a" />
+        <div className="liquid-orb orb-b" />
+        <div className="liquid-orb orb-c" />
+        <div className="liquid-orb orb-d" />
+        <div className="liquid-ribbon ribbon-1" />
+        <div className="liquid-ribbon ribbon-2" />
+        <div className="liquid-grid" />
+        <div className="liquid-sheen" />
+        <div className="liquid-grain" />
+      </div>
+
+      {/* Top-Left 1/4 Corner Pizza Wheel */}
+      <CornerPizzaWheel
+        items={WORKSPACE_NAV}
+        activeTab={activeTab}
+        pinned={wheelPinned}
+        onPinnedChange={setWheelPinned}
+        onOpenChange={setWheelOpen}
+        onSelectTab={onSelectTab}
       />
 
-      <aside className="ws-sidebar" aria-label="工作台侧边栏">
-        <div className="ws-sidebar-brand">
-          <button
-            type="button"
-            className="ws-brand-link"
-            onClick={() => handleSelect("overview")}
-            title="回到研究总览"
-          >
-            <BrandMark size={28} />
-            <span className="ws-brand-text">
-              <span className="ws-brand-name">明证 FinCourt</span>
-              <span className="ws-brand-sub">Research Workspace</span>
+      {/* Top-Right Dynamic Island Glass Capsule */}
+      <aside className="ws-island optic-glass" aria-label="系统控制胶囊">
+        <div className="ws-island-status">
+          <span className="ws-island-dot" aria-hidden="true" />
+          <span className="ws-island-module">{currentNav.title}</span>
+          {contextLabel && (
+            <span className="ws-context-pill" title={contextLabel}>
+              {contextLabel}
             </span>
-          </button>
-
-          {drawerOpen && (
-            <button
-              type="button"
-              className="fc-icon-btn"
-              aria-label="关闭导航菜单"
-              onClick={() => setDrawerOpen(false)}
-            >
-              <CloseIcon size={16} />
-            </button>
           )}
         </div>
 
-        <nav className="ws-nav" aria-label="工作台">
-          <span className="ws-nav-section-label">投研模块</span>
-          {WORKSPACE_NAV.map(item => {
-            const active = activeTab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                className="ws-nav-item"
-                aria-label={item.title}
-                aria-controls={item.panelId}
-                aria-current={active ? "page" : undefined}
-                title={collapsed ? item.title : undefined}
-                onClick={() => handleSelect(item.id)}
-              >
-                {item.icon}
-                <span className="ws-nav-label">{item.label}</span>
-              </button>
-            );
-          })}
-        </nav>
+        <span className="ws-island-sep" aria-hidden="true" />
+        <ModeBadge mode={mode} />
+        <span className="ws-island-sep" aria-hidden="true" />
 
-        <div className="ws-sidebar-footer">
-          <ModeBadge mode={mode} />
-
+        <div className="ws-island-actions">
           <button
             type="button"
-            className="ws-footer-action"
-            onClick={() => setAboutOpen(true)}
-            title="业务语义与系统说明"
+            className="ws-island-btn"
+            aria-label={glassTheme === "dark" ? "切换琉璃晨光玻璃" : "切换深空极光玻璃"}
+            onClick={() => setGlassTheme(prev => (prev === "dark" ? "light" : "dark"))}
           >
-            <InfoIcon size={15} />
-            <span className="ws-sidebar-footer-text">语义与模式说明</span>
+            {glassTheme === "dark" ? "琉璃晨光" : "深空极光"}
           </button>
 
           <button
             type="button"
-            className="ws-footer-action"
-            onClick={() => {
-              setDrawerOpen(false);
+            className="ws-island-icon-btn"
+            aria-label="业务语义与运行说明"
+            title="业务语义与运行说明"
+            onClick={() => setAboutOpen(true)}
+          >
+            <InfoIcon size={14} />
+          </button>
+
+          <a
+            href="#/"
+            className="ws-island-btn"
+            onClick={event => {
+              event.preventDefault();
               onGoMarketing();
             }}
-            title="返回产品官网"
           >
-            <ArrowLeftIcon size={15} />
-            <span className="ws-sidebar-footer-text">返回产品官网</span>
-          </button>
+            <ArrowLeftIcon size={13} />
+            <span>官网</span>
+          </a>
         </div>
       </aside>
 
-      <div className="ws-main-col">
-        <header className="ws-topbar">
-          <div className="ws-topbar-left">
-            <button
-              type="button"
-              className="fc-icon-btn ws-mobile-menu-btn"
-              aria-label="打开导航菜单"
-              aria-expanded={drawerOpen}
-              onClick={() => setDrawerOpen(true)}
-            >
-              <MenuIcon size={17} />
-            </button>
-
-            <button
-              type="button"
-              className="fc-icon-btn ws-collapse-btn"
-              aria-label={collapsed ? "展开侧边栏" : "收起侧边栏"}
-              aria-pressed={collapsed}
-              onClick={() => setCollapsed(prev => !prev)}
-            >
-              <PanelLeftIcon size={16} />
-            </button>
-
-            <div className="ws-breadcrumb">
-              <span className="ws-breadcrumb-root">工作台</span>
-              <span className="ws-breadcrumb-sep" aria-hidden="true">/</span>
-              <span className="ws-breadcrumb-current">{currentNav.title}</span>
-            </div>
-
-            {contextLabel && (
-              <span className="ws-context-pill" title={contextLabel}>
-                {contextLabel}
-              </span>
-            )}
-          </div>
-
-          <div className="ws-topbar-right">
-            <ModeBadge mode={mode} />
-            <a
-              href="#/"
-              className="fc-btn fc-btn-ghost fc-btn-sm"
-              onClick={event => {
-                event.preventDefault();
-                onGoMarketing();
-              }}
-            >
-              产品官网
-            </a>
-          </div>
-        </header>
-
-        <main className="ws-content">{children}</main>
-      </div>
+      <main className="ws-content">{children}</main>
 
       {aboutOpen &&
         createPortal(
@@ -255,7 +221,7 @@ export function WorkspaceShell({
                 </div>
                 <div className="fc-dialog-title-wrap">
                   <h2 id="ws-about-title">FinCourt 业务语义与运行说明</h2>
-                  <p>核心研究规则始终在工作台中保持可见与可追溯。</p>
+                  <p>核心研究规则始终在液态工作台中保持清晰可追溯。</p>
                 </div>
                 <button
                   type="button"

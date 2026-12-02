@@ -85,10 +85,12 @@ function cutoff(item: Review) {
 function Result({
   run,
   open,
+  quickLook,
   pick,
 }: {
   run: Review;
   open: (place: Location) => void;
+  quickLook?: (place: Location) => void;
   pick: (id: string) => void;
 }) {
   if (!run.result) {
@@ -194,6 +196,7 @@ function Result({
                     end: item.end,
                   }}
                   onLocate={open}
+                  onQuickLook={quickLook}
                 />
               </li>
             ))}
@@ -254,11 +257,13 @@ export function Reviews({
   revision,
   target,
   openCitation,
+  onQuickLook,
 }: {
   mode: string;
   revision: number;
   target: { claim: string; run: string } | null;
   openCitation: (place: Location) => void;
+  onQuickLook?: (place: Location) => void;
 }) {
   const [claims, setClaims] = useState<Claim[]>([]);
   const [loadingClaims, setLoadingClaims] = useState(true);
@@ -397,9 +402,9 @@ export function Reviews({
   return (
     <>
       <PageHeader
-        eyebrow="Claim Review"
+        eyebrow="Claim Review · Spatial Editorial Folio"
         title="观点审查"
-        subtitle="查看投资观点的判断摘要、财务计算过程、原文证据引用、缺失前提与历史截止版本。"
+        subtitle="顶部胶片带快速切换观点，下方居中卷宗聚焦判断摘要、计算链路与 Quick Look 原文抽屉。"
         accent="keynote"
         actions={
           <button
@@ -415,7 +420,7 @@ export function Reviews({
       />
 
       {create && (
-        <form className="sheet entry-form" onSubmit={addClaim}>
+        <form className="sheet entry-form optic-glass" onSubmit={addClaim}>
           <div className="form-header">
             <div>
               <h2 style={{ fontSize: "1.05rem", fontWeight: 700 }}>新建可核验投资观点</h2>
@@ -513,11 +518,16 @@ export function Reviews({
 
       {error && <ErrorState message={error} />}
 
-      <div className="split">
-        <section className="rail" aria-label="观点筛选与列表">
-          <div className="rail-heading">
-            <h2>观点列表</h2>
+      {/* Spatial Editorial Stage: Top Filmstrip + Centered Verdict Folio (No 2-column CRUD box) */}
+      <div className="reviews-editorial-stage">
+        <section className="rail claim-filmstrip" aria-label="观点筛选与横向胶片切换">
+          <div className="filmstrip-bar">
+            <div className="filmstrip-heading">
+              <h2>研究观点流</h2>
+              <span className="meta tabular-nums">{shownClaims.length} 项</span>
+            </div>
             <select
+              className="fc-select filmstrip-filter"
               aria-label="观点来源"
               value={filter}
               onChange={event => setFilter(event.target.value as typeof filter)}
@@ -529,16 +539,16 @@ export function Reviews({
           </div>
 
           {loadingClaims ? (
-            <Skeleton lines={4} />
+            <Skeleton lines={2} />
           ) : !shownClaims.length ? (
             <EmptyState title="暂无符合条件的观点" description="请切换来源筛选或新建一条研究观点。" />
           ) : (
-            <ul className="record-list" ref={claimList}>
+            <ul className="record-list filmstrip-list" ref={claimList}>
               {shownClaims.map(item => (
                 <li key={item.id}>
                   <button
                     type="button"
-                    className="record"
+                    className="record optic-glass"
                     disabled={busy}
                     aria-pressed={item.id === selected}
                     onClick={() => {
@@ -559,7 +569,7 @@ export function Reviews({
           )}
         </section>
 
-        <section className="sheet review-sheet" aria-busy={busy}>
+        <section className="sheet review-sheet editorial-folio optic-glass" aria-busy={busy}>
           {active ? (
             <div key={active.id} className="sheet-content">
               <header className="sheet-heading">
@@ -627,7 +637,13 @@ export function Reviews({
               </div>
 
               {run ? (
-                <Result key={run.id} run={run} open={openCitation} pick={setRunId} />
+                <Result
+                  key={run.id}
+                  run={run}
+                  open={openCitation}
+                  quickLook={onQuickLook}
+                  pick={setRunId}
+                />
               ) : (
                 <EmptyState
                   title="暂无审查结果"
@@ -637,7 +653,7 @@ export function Reviews({
 
               {history.length > 0 && (
                 <div className="history">
-                  <h3>历史审查记录（只读回看）</h3>
+                  <h3>历史审查快照（只读回看）</h3>
                   <ul className="timeline">
                     {history.map(item => (
                       <li key={item.id}>
@@ -676,7 +692,11 @@ export function Reviews({
             </div>
           ) : (
             <div className="sheet-empty">
-              {selected ? <Skeleton lines={5} /> : <EmptyState title="请选择一条研究观点" description="从左侧列表选择观点以查看审查详情与历史。" />}
+              {selected ? (
+                <Skeleton lines={5} />
+              ) : (
+                <EmptyState title="请选择一条研究观点" description="从上方观点流中选择一条观点以查看审查详情与历史。" />
+              )}
             </div>
           )}
         </section>

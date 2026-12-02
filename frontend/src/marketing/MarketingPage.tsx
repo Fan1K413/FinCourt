@@ -9,6 +9,7 @@ import {
   ShieldCheckIcon,
   SparklesIcon,
 } from "../components/ui/Icons";
+import { useProximityGlow } from "../lib/liquidGlass";
 import type { WorkspaceTab } from "../lib/router";
 import { AuroraBackdrop } from "./components/AuroraBackdrop";
 import { EvidenceUniverse } from "./components/EvidenceUniverse";
@@ -98,6 +99,7 @@ export function MarketingPage({
 }: {
   onEnterWorkspace: (tab?: WorkspaceTab) => void;
 }) {
+  useProximityGlow(true);
   const [scrolled, setScrolled] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [storyIdx, setStoryIdx] = useState(0);
@@ -498,7 +500,7 @@ export function MarketingPage({
             <span className="fc-badge">Workspace Preview</span>
             <h2 className="mk-section-title">高密度、低干扰的专业研究工作台。</h2>
             <p className="mk-section-desc">
-              进入工作台后切换至明亮中性界面，支持长时间阅读公告、比对财务口径、管理案卷和版本演进。
+              进入工作台后呈献液态玻璃界面与左上角 1/4 轮盘导航，支持晨光 / 深空玻璃切换，专注阅读公告、比对财务口径与版本演进。
             </p>
           </div>
 
@@ -548,10 +550,11 @@ export function MarketingPage({
 
               <div
                 style={{
-                  padding: "1.15rem",
+                  padding: "1.25rem",
                   borderRadius: "var(--radius-md)",
-                  background: "var(--surface-canvas)",
-                  border: "1px solid var(--line-default)",
+                  background: "rgba(255, 255, 255, 0.58)",
+                  border: "1px solid rgba(255, 255, 255, 0.86)",
+                  boxShadow: "inset 0 1px 0 rgba(255, 255, 255, 0.9)",
                   display: "grid",
                   gap: "0.75rem",
                 }}

@@ -11,7 +11,7 @@
 html {
   font-family: var(--font-sans);
   color: var(--ink-primary);
-  background: var(--surface-canvas);
+  background: var(--lg-bg-base);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
@@ -22,7 +22,7 @@ body {
   font-size: var(--text-body-md);
   line-height: 1.65;
   color: var(--ink-primary);
-  background: var(--surface-canvas);
+  background: var(--lg-bg-base);
 }
 
 button,
@@ -71,15 +71,15 @@ p {
   border: 0;
 }
 
-/* Shared workspace & component button primitives */
+/* Monochrome Hardware & Sculpted Optical Glass Buttons */
 .fc-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 0.45rem;
-  min-height: 2.375rem;
-  padding: 0.48rem 0.95rem;
-  border-radius: var(--radius-sm);
+  min-height: 2.35rem;
+  padding: 0.48rem 1.05rem;
+  border-radius: 12px;
   border: 1px solid transparent;
   font-size: var(--text-body-sm);
   font-weight: 600;
@@ -88,67 +88,121 @@ p {
   cursor: pointer;
   white-space: nowrap;
   transition:
+    background var(--dur-hover) var(--ease-out),
     background-color var(--dur-hover) var(--ease-out),
     border-color var(--dur-hover) var(--ease-out),
     color var(--dur-hover) var(--ease-out),
     box-shadow var(--dur-hover) var(--ease-out),
-    transform var(--dur-press) var(--ease-out);
+    filter var(--dur-hover) var(--ease-out),
+    transform 220ms var(--spring-ios);
+}
+
+.fc-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
 }
 
 .fc-btn:active:not(:disabled) {
-  transform: translateY(1px);
+  transform: translateY(1px) scale(0.968);
+}
+
+/* Proximity Specular Edge Rim (aetherspace-spatialui-showcase inspired) */
+.optic-glass {
+  position: relative;
+}
+
+.optic-glass::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  pointer-events: none;
+  opacity: var(--p-active, 0);
+  transition: opacity 240ms var(--ease-out);
+  background: radial-gradient(
+    300px circle at var(--px, -220px) var(--py, -220px),
+    rgba(255, 255, 255, 0.98),
+    rgba(56, 189, 248, 0.45) 38%,
+    rgba(99, 102, 241, 0.25) 58%,
+    transparent 80%
+  );
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+}
+
+[data-theme="dark"] .optic-glass::after {
+  background: radial-gradient(
+    300px circle at var(--px, -220px) var(--py, -220px),
+    rgba(255, 255, 255, 0.88),
+    rgba(56, 189, 248, 0.56) 38%,
+    rgba(129, 140, 248, 0.34) 58%,
+    transparent 80%
+  );
 }
 
 .fc-btn:disabled {
   cursor: not-allowed;
-  opacity: 0.52;
+  opacity: 0.48;
 }
 
 .fc-btn-primary {
-  background: var(--gradient-keynote-btn);
-  color: #FFFFFF;
-  box-shadow: 0 4px 14px -4px rgba(37, 99, 235, 0.45);
+  background: var(--btn-primary-bg);
+  border-color: rgba(255, 255, 255, 0.22);
+  color: var(--btn-primary-ink);
+  box-shadow: var(--btn-primary-shadow);
 }
 
 .fc-btn-primary:hover:not(:disabled) {
-  filter: brightness(1.06);
-  box-shadow: 0 6px 18px -4px rgba(37, 99, 235, 0.55);
+  background: var(--btn-primary-bg-hover);
+  filter: brightness(1.04);
 }
 
 .fc-btn-secondary {
-  background: var(--surface-base);
-  border-color: var(--line-default);
+  background: var(--glass-bg-strong);
+  border-color: var(--glass-border);
   color: var(--ink-primary);
-  box-shadow: var(--shadow-xs);
+  box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.06), var(--shadow-xs), var(--glass-rim);
+  backdrop-filter: blur(20px) saturate(160%);
+}
+
+[data-theme="dark"] .fc-btn-secondary {
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08), var(--shadow-xs), var(--glass-rim);
 }
 
 .fc-btn-secondary:hover:not(:disabled) {
-  background: var(--surface-subtle);
-  border-color: #C7D2E4;
+  background: var(--wheel-glass-active);
 }
 
 .fc-btn-ghost {
   background: transparent;
+  border-color: transparent;
   color: var(--ink-secondary);
 }
 
 .fc-btn-ghost:hover:not(:disabled) {
-  background: var(--surface-subtle);
+  background: var(--glass-bg-subtle);
+  border-color: var(--line-subtle);
   color: var(--ink-primary);
 }
 
 .fc-btn-danger {
-  background: var(--semantic-refuted);
+  background: #DC2626;
+  border-color: rgba(255, 255, 255, 0.18);
   color: #FFFFFF;
+  box-shadow: 0 8px 18px -6px rgba(220, 38, 38, 0.42);
 }
 
 .fc-btn-danger:hover:not(:disabled) {
-  background: var(--semantic-failed);
+  background: #B91C1C;
 }
 
 .fc-btn-sm {
   min-height: 2rem;
-  padding: 0.34rem 0.72rem;
+  padding: 0.34rem 0.78rem;
+  border-radius: 10px;
   font-size: 0.8125rem;
 }
 
@@ -156,29 +210,31 @@ p {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 2.25rem;
-  height: 2.25rem;
+  width: 2.15rem;
+  height: 2.15rem;
   padding: 0;
-  border-radius: var(--radius-sm);
+  border-radius: 10px;
   border: 1px solid var(--line-default);
-  background: var(--surface-base);
+  background: var(--glass-bg-strong);
   color: var(--ink-secondary);
+  box-shadow: var(--glass-rim);
+  backdrop-filter: blur(18px);
   cursor: pointer;
   transition:
     background-color var(--dur-hover) var(--ease-out),
     color var(--dur-hover) var(--ease-out),
-    border-color var(--dur-hover) var(--ease-out);
+    transform 220ms var(--spring-ios);
 }
 
 .fc-icon-btn:hover:not(:disabled) {
-  background: var(--surface-subtle);
+  background: var(--wheel-glass-active);
   color: var(--ink-primary);
 }
 
-/* Form controls */
+/* Optical Glass Form Grooves */
 .fc-field {
   display: grid;
-  gap: 0.375rem;
+  gap: 0.38rem;
   font-size: 0.8125rem;
   font-weight: 600;
   color: var(--ink-secondary);
@@ -195,17 +251,25 @@ p {
 .fc-textarea {
   width: 100%;
   min-width: 0;
-  min-height: 2.45rem;
-  padding: 0.48rem 0.72rem;
+  min-height: 2.4rem;
+  padding: 0.45rem 0.75rem;
   border: 1px solid var(--line-default);
   border-radius: var(--radius-sm);
-  background: var(--surface-base);
+  background: var(--glass-bg-strong);
   color: var(--ink-primary);
   font-size: var(--text-body-sm);
   font-weight: 450;
+  box-shadow: var(--glass-rim);
+  backdrop-filter: blur(18px);
   transition:
     border-color var(--dur-hover) var(--ease-out),
-    box-shadow var(--dur-hover) var(--ease-out);
+    box-shadow var(--dur-hover) var(--ease-out),
+    background-color var(--dur-hover) var(--ease-out);
+}
+
+[data-theme="dark"] .fc-select option {
+  background: #0F172A;
+  color: #F8FAFC;
 }
 
 .fc-input:focus,
@@ -213,7 +277,7 @@ p {
 .fc-textarea:focus {
   outline: none;
   border-color: var(--brand-blue);
-  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.14);
+  box-shadow: 0 0 0 3px var(--accent-glow), var(--glass-rim);
 }
 
 .fc-textarea {
@@ -224,10 +288,10 @@ p {
 .fc-file-input {
   width: 100%;
   min-width: 0;
-  padding: 0.48rem 0.6rem;
-  border: 1px dashed #B9C6DA;
+  padding: 0.5rem 0.7rem;
+  border: 1px dashed var(--line-default);
   border-radius: var(--radius-sm);
-  background: var(--surface-subtle);
+  background: var(--glass-bg-subtle);
   color: var(--ink-primary);
   font-size: var(--text-body-sm);
 }
@@ -239,15 +303,15 @@ fieldset {
   min-width: 0;
 }
 
-/* Badges & semantic status pills */
+/* Precision Semantic Badges */
 .fc-badge {
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
-  padding: 0.22rem 0.58rem;
+  padding: 0.22rem 0.6rem;
   border-radius: var(--radius-pill);
   border: 1px solid var(--line-default);
-  background: var(--surface-subtle);
+  background: var(--glass-bg-subtle);
   color: var(--ink-secondary);
   font-size: var(--text-caption);
   font-weight: 600;
@@ -338,19 +402,19 @@ fieldset {
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
-  padding: 0.25rem 0.62rem;
+  padding: 0.22rem 0.62rem;
   border-radius: var(--radius-pill);
   font-size: var(--text-caption);
   font-weight: 600;
   border: 1px solid var(--line-default);
-  background: var(--surface-base);
+  background: var(--glass-bg-subtle);
   color: var(--ink-secondary);
   white-space: nowrap;
 }
 
 .fc-mode-dot {
-  width: 0.45rem;
-  height: 0.45rem;
+  width: 0.42rem;
+  height: 0.42rem;
   border-radius: 50%;
   background: var(--semantic-simulated);
 }

@@ -1,18 +1,20 @@
 :root {
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
+  --spring-ios: cubic-bezier(0.22, 1.28, 0.36, 1);
 
-  --dur-hover: 150ms;
+  --dur-hover: 160ms;
   --dur-press: 110ms;
-  --dur-panel: 200ms;
-  --dur-route: 220ms;
+  --dur-panel: 240ms;
+  --dur-route: 240ms;
+  --dur-spring: 480ms;
   --dur-reveal: 620ms;
 }
 
 @keyframes fc-enter {
   from {
     opacity: 0;
-    transform: translateY(6px);
+    transform: translateY(8px);
   }
   to {
     opacity: 1;
@@ -20,14 +22,26 @@
   }
 }
 
-@keyframes fc-highlight-pulse {
+@keyframes lg-drift {
   0% {
-    background-color: rgba(34, 211, 238, 0.36);
-    box-shadow: 0 0 0 4px rgba(34, 211, 238, 0.24);
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(3vw, 2.5vh, 0) scale(1.06);
   }
   100% {
-    background-color: rgba(139, 92, 246, 0.16);
-    box-shadow: 0 0 0 2px rgba(139, 92, 246, 0.25);
+    transform: translate3d(-2vw, 4vh, 0) scale(0.96);
+  }
+}
+
+@keyframes fc-highlight-pulse {
+  0% {
+    background-color: rgba(34, 211, 238, 0.42);
+    box-shadow: 0 0 0 5px rgba(34, 211, 238, 0.26);
+  }
+  100% {
+    background-color: rgba(139, 92, 246, 0.20);
+    box-shadow: 0 0 0 2px rgba(139, 92, 246, 0.26);
   }
 }
 
