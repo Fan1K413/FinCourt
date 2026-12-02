@@ -1,0 +1,115 @@
+:root {
+  /* Core brand spectrum */
+  --brand-violet: #8B5CF6;
+  --brand-blue: #3B82F6;
+  --brand-cyan: #22D3EE;
+  --brand-magenta: #EC4899;
+  --brand-orange: #FB923C;
+  --brand-teal: #2DD4BF;
+  --brand-lime: #A3E635;
+
+  /* Stage dark surface tokens (Marketing / Keynote) */
+  --stage-950: #070914;
+  --stage-900: #0B1020;
+  --stage-850: #11182B;
+  --stage-800: #18233A;
+  --stage-line: #27334B;
+  --stage-text: #F7F8FF;
+  --stage-muted: #A6B0C5;
+
+  /* Workspace bright neutral tokens */
+  --surface-canvas: #F5F7FB;
+  --surface-base: #FFFFFF;
+  --surface-subtle: #EEF2F8;
+  --surface-raised: #FFFFFF;
+  --ink-primary: #151B2B;
+  --ink-secondary: #536078;
+  --ink-tertiary: #5E6A80;
+  --line-default: #DCE3EF;
+  --line-subtle: #E9EDF4;
+
+  /* Brand gradients */
+  --gradient-keynote: linear-gradient(120deg, #7C3AED 0%, #2563EB 42%, #06B6D4 100%);
+  --gradient-keynote-btn: linear-gradient(120deg, #6D28D9 0%, #1D4ED8 52%, #0891B2 100%);
+  --gradient-keynote-text: linear-gradient(115deg, #F5F3FF 0%, #C4B5FD 26%, #60A5FA 64%, #22D3EE 100%);
+  --gradient-aurora: linear-gradient(135deg, #4F46E5 0%, #A855F7 38%, #EC4899 72%, #22D3EE 100%);
+  --gradient-sunset: linear-gradient(120deg, #F97316 0%, #EC4899 52%, #8B5CF6 100%);
+  --gradient-ocean: linear-gradient(135deg, #0EA5E9 0%, #2563EB 48%, #4338CA 100%);
+  --gradient-knowledge: linear-gradient(135deg, #14B8A6 0%, #3B82F6 55%, #8B5CF6 100%);
+  --gradient-glow:
+    radial-gradient(60% 50% at 18% 20%, rgba(124, 58, 237, 0.28), transparent 72%),
+    radial-gradient(50% 45% at 82% 16%, rgba(6, 182, 212, 0.22), transparent 72%),
+    radial-gradient(55% 45% at 54% 88%, rgba(236, 72, 153, 0.16), transparent 72%);
+
+  /* Semantic business colors (strictly separated from brand theme) */
+  --semantic-supported: #15803D;
+  --semantic-supported-ink: #166534;
+  --semantic-supported-bg: #ECFDF3;
+  --semantic-supported-border: #BBF7D0;
+
+  --semantic-refuted: #DC2626;
+  --semantic-refuted-ink: #B91C1C;
+  --semantic-refuted-bg: #FEF2F2;
+  --semantic-refuted-border: #FECACA;
+
+  --semantic-disputed: #C2410C;
+  --semantic-disputed-ink: #9A3412;
+  --semantic-disputed-bg: #FFF7ED;
+  --semantic-disputed-border: #FED7AA;
+
+  --semantic-insufficient: #64748B;
+  --semantic-insufficient-ink: #475569;
+  --semantic-insufficient-bg: #F1F5F9;
+  --semantic-insufficient-border: #CBD5E1;
+
+  --semantic-pending: #D97706;
+  --semantic-pending-ink: #B45309;
+  --semantic-pending-bg: #FFFBEB;
+  --semantic-pending-border: #FDE68A;
+
+  --semantic-running: #2563EB;
+  --semantic-running-ink: #1D4ED8;
+  --semantic-running-bg: #EFF6FF;
+  --semantic-running-border: #BFDBFE;
+
+  --semantic-failed: #B91C1C;
+  --semantic-failed-ink: #991B1B;
+  --semantic-failed-bg: #FEF2F2;
+  --semantic-failed-border: #FECACA;
+
+  --semantic-real: #0E7490;
+  --semantic-real-ink: #155E75;
+  --semantic-real-bg: #ECFEFF;
+  --semantic-real-border: #A5F3FC;
+
+  --semantic-simulated: #7C3AED;
+  --semantic-simulated-ink: #6D28D9;
+  --semantic-simulated-bg: #F5F3FF;
+  --semantic-simulated-border: #DDD6FE;
+
+  /* Geometry & spacing */
+  --radius-xs: 6px;
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 20px;
+  --radius-xl: 28px;
+  --radius-pill: 999px;
+
+  --workspace-max: 1440px;
+  --sidebar-width: 244px;
+  --sidebar-collapsed: 76px;
+  --topbar-height: 60px;
+
+  /* Layered shadows */
+  --shadow-xs: 0 1px 2px rgba(21, 27, 43, 0.04);
+  --shadow-sm: 0 1px 3px rgba(21, 27, 43, 0.06), 0 1px 2px rgba(21, 27, 43, 0.03);
+  --shadow-md: 0 10px 26px -8px rgba(21, 27, 43, 0.09), 0 2px 6px -1px rgba(21, 27, 43, 0.04);
+  --shadow-lg: 0 22px 48px -14px rgba(11, 16, 32, 0.14), 0 4px 12px -2px rgba(11, 16, 32, 0.06);
+  --shadow-stage: 0 32px 84px -18px rgba(7, 9, 20, 0.7), 0 0 0 1px rgba(255, 255, 255, 0.08);
+
+  /* Layer scale */
+  --z-sticky: 20;
+  --z-header: 30;
+  --z-drawer: 45;
+  --z-modal: 60;
+}

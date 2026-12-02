@@ -26,6 +26,13 @@ export const decisions: Record<Decision, string> = {
   INSUFFICIENT: "证据不足",
 };
 
+export const shortDecisions: Record<Decision, string> = {
+  SUPPORTED: "支持",
+  REFUTED: "反驳",
+  DISPUTED: "争议",
+  INSUFFICIENT: "证据不足",
+};
+
 export const units: Record<string, string> = { yuan: "元", wan_yuan: "万元", yi_yuan: "亿元" };
 
 export function formatDecimal(value: string) {

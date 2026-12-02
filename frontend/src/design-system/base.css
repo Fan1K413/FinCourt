@@ -1,0 +1,372 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+html {
+  font-family: var(--font-sans);
+  color: var(--ink-primary);
+  background: var(--surface-canvas);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  font-size: var(--text-body-md);
+  line-height: 1.65;
+  color: var(--ink-primary);
+  background: var(--surface-canvas);
+}
+
+button,
+select,
+input,
+textarea {
+  font: inherit;
+  margin: 0;
+}
+
+button,
+a,
+select {
+  touch-action: manipulation;
+}
+
+p,
+h1,
+h2,
+h3,
+h4,
+blockquote,
+dl,
+dd {
+  margin: 0;
+}
+
+p {
+  line-height: 1.7;
+}
+
+:focus-visible {
+  outline: 2px solid var(--brand-blue);
+  outline-offset: 2px;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Shared workspace & component button primitives */
+.fc-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  min-height: 2.375rem;
+  padding: 0.48rem 0.95rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  font-size: var(--text-body-sm);
+  font-weight: 600;
+  line-height: 1.25;
+  text-decoration: none;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color var(--dur-hover) var(--ease-out),
+    border-color var(--dur-hover) var(--ease-out),
+    color var(--dur-hover) var(--ease-out),
+    box-shadow var(--dur-hover) var(--ease-out),
+    transform var(--dur-press) var(--ease-out);
+}
+
+.fc-btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.fc-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.52;
+}
+
+.fc-btn-primary {
+  background: var(--gradient-keynote-btn);
+  color: #FFFFFF;
+  box-shadow: 0 4px 14px -4px rgba(37, 99, 235, 0.45);
+}
+
+.fc-btn-primary:hover:not(:disabled) {
+  filter: brightness(1.06);
+  box-shadow: 0 6px 18px -4px rgba(37, 99, 235, 0.55);
+}
+
+.fc-btn-secondary {
+  background: var(--surface-base);
+  border-color: var(--line-default);
+  color: var(--ink-primary);
+  box-shadow: var(--shadow-xs);
+}
+
+.fc-btn-secondary:hover:not(:disabled) {
+  background: var(--surface-subtle);
+  border-color: #C7D2E4;
+}
+
+.fc-btn-ghost {
+  background: transparent;
+  color: var(--ink-secondary);
+}
+
+.fc-btn-ghost:hover:not(:disabled) {
+  background: var(--surface-subtle);
+  color: var(--ink-primary);
+}
+
+.fc-btn-danger {
+  background: var(--semantic-refuted);
+  color: #FFFFFF;
+}
+
+.fc-btn-danger:hover:not(:disabled) {
+  background: var(--semantic-failed);
+}
+
+.fc-btn-sm {
+  min-height: 2rem;
+  padding: 0.34rem 0.72rem;
+  font-size: 0.8125rem;
+}
+
+.fc-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  padding: 0;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line-default);
+  background: var(--surface-base);
+  color: var(--ink-secondary);
+  cursor: pointer;
+  transition:
+    background-color var(--dur-hover) var(--ease-out),
+    color var(--dur-hover) var(--ease-out),
+    border-color var(--dur-hover) var(--ease-out);
+}
+
+.fc-icon-btn:hover:not(:disabled) {
+  background: var(--surface-subtle);
+  color: var(--ink-primary);
+}
+
+/* Form controls */
+.fc-field {
+  display: grid;
+  gap: 0.375rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--ink-secondary);
+}
+
+.fc-field-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.fc-input,
+.fc-select,
+.fc-textarea {
+  width: 100%;
+  min-width: 0;
+  min-height: 2.45rem;
+  padding: 0.48rem 0.72rem;
+  border: 1px solid var(--line-default);
+  border-radius: var(--radius-sm);
+  background: var(--surface-base);
+  color: var(--ink-primary);
+  font-size: var(--text-body-sm);
+  font-weight: 450;
+  transition:
+    border-color var(--dur-hover) var(--ease-out),
+    box-shadow var(--dur-hover) var(--ease-out);
+}
+
+.fc-input:focus,
+.fc-select:focus,
+.fc-textarea:focus {
+  outline: none;
+  border-color: var(--brand-blue);
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.14);
+}
+
+.fc-textarea {
+  resize: vertical;
+  line-height: 1.6;
+}
+
+.fc-file-input {
+  width: 100%;
+  min-width: 0;
+  padding: 0.48rem 0.6rem;
+  border: 1px dashed #B9C6DA;
+  border-radius: var(--radius-sm);
+  background: var(--surface-subtle);
+  color: var(--ink-primary);
+  font-size: var(--text-body-sm);
+}
+
+fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+/* Badges & semantic status pills */
+.fc-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.22rem 0.58rem;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--line-default);
+  background: var(--surface-subtle);
+  color: var(--ink-secondary);
+  font-size: var(--text-caption);
+  font-weight: 600;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
+.fc-badge svg {
+  flex-shrink: 0;
+}
+
+.fc-decision[data-decision="SUPPORTED"] {
+  background: var(--semantic-supported-bg);
+  border-color: var(--semantic-supported-border);
+  color: var(--semantic-supported-ink);
+}
+
+.fc-decision[data-decision="REFUTED"] {
+  background: var(--semantic-refuted-bg);
+  border-color: var(--semantic-refuted-border);
+  color: var(--semantic-refuted-ink);
+}
+
+.fc-decision[data-decision="DISPUTED"] {
+  background: var(--semantic-disputed-bg);
+  border-color: var(--semantic-disputed-border);
+  color: var(--semantic-disputed-ink);
+}
+
+.fc-decision[data-decision="INSUFFICIENT"] {
+  background: var(--semantic-insufficient-bg);
+  border-color: var(--semantic-insufficient-border);
+  color: var(--semantic-insufficient-ink);
+}
+
+.fc-source[data-source="REAL"] {
+  background: var(--semantic-real-bg);
+  border-color: var(--semantic-real-border);
+  color: var(--semantic-real-ink);
+}
+
+.fc-source[data-source="SIMULATED"] {
+  background: var(--semantic-simulated-bg);
+  border-color: var(--semantic-simulated-border);
+  color: var(--semantic-simulated-ink);
+}
+
+.fc-status[data-status="RUNNING"] {
+  background: var(--semantic-running-bg);
+  border-color: var(--semantic-running-border);
+  color: var(--semantic-running-ink);
+}
+
+.fc-status[data-status="FAILED"],
+.fc-status[data-status="VALIDATION_FAILED"],
+.fc-status[data-status="REJECTED"] {
+  background: var(--semantic-failed-bg);
+  border-color: var(--semantic-failed-border);
+  color: var(--semantic-failed-ink);
+}
+
+.fc-status[data-status="PENDING_REREVIEW"],
+.fc-status[data-status="UNVERIFIED"],
+.fc-status[data-status="READY_FOR_REVIEW"],
+.fc-status[data-status="STALE"],
+.fc-status[data-status="BASE_CHANGED"] {
+  background: var(--semantic-pending-bg);
+  border-color: var(--semantic-pending-border);
+  color: var(--semantic-pending-ink);
+}
+
+.fc-status[data-status="PUBLISHED"],
+.fc-status[data-status="CREDITED"],
+.fc-status[data-status="APPROVED"] {
+  background: var(--semantic-supported-bg);
+  border-color: var(--semantic-supported-border);
+  color: var(--semantic-supported-ink);
+}
+
+.fc-status[data-status="CANCELLED"],
+.fc-status[data-status="DRAFT"] {
+  background: var(--semantic-insufficient-bg);
+  border-color: var(--semantic-insufficient-border);
+  color: var(--semantic-insufficient-ink);
+}
+
+.fc-mode-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.25rem 0.62rem;
+  border-radius: var(--radius-pill);
+  font-size: var(--text-caption);
+  font-weight: 600;
+  border: 1px solid var(--line-default);
+  background: var(--surface-base);
+  color: var(--ink-secondary);
+  white-space: nowrap;
+}
+
+.fc-mode-dot {
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 50%;
+  background: var(--semantic-simulated);
+}
+
+.fc-mode-badge[data-mode="live"] {
+  background: var(--semantic-supported-bg);
+  border-color: var(--semantic-supported-border);
+  color: var(--semantic-supported-ink);
+}
+
+.fc-mode-badge[data-mode="live"] .fc-mode-dot {
+  background: var(--semantic-supported);
+}
+
+.fc-mode-badge[data-mode="fixture"] {
+  background: var(--semantic-simulated-bg);
+  border-color: var(--semantic-simulated-border);
+  color: var(--semantic-simulated-ink);
+}

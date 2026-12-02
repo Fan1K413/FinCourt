@@ -1,0 +1,50 @@
+:root {
+  --font-sans:
+    -apple-system,
+    BlinkMacSystemFont,
+    "SF Pro Display",
+    "SF Pro Text",
+    "Segoe UI",
+    "Noto Sans SC",
+    "Microsoft YaHei",
+    sans-serif;
+
+  --font-serif:
+    "New York",
+    "Iowan Old Style",
+    "Noto Serif SC",
+    "Source Han Serif SC",
+    "Songti SC",
+    serif;
+
+  --font-mono:
+    "SFMono-Regular",
+    "Cascadia Code",
+    "IBM Plex Mono",
+    Consolas,
+    monospace;
+
+  --text-display-xl: clamp(2.5rem, 6.2vw, 5.75rem);
+  --text-display-lg: clamp(2rem, 4.4vw, 4.25rem);
+  --text-heading-xl: clamp(1.75rem, 3vw, 2.75rem);
+  --text-heading-lg: clamp(1.5rem, 2.2vw, 2.125rem);
+  --text-heading-md: clamp(1.1875rem, 1.5vw, 1.5rem);
+  --text-heading-sm: clamp(1rem, 1.2vw, 1.1875rem);
+  --text-body-lg: 1.0625rem;
+  --text-body-md: 0.9375rem;
+  --text-body-sm: 0.84375rem;
+  --text-caption: 0.75rem;
+}
+
+.tabular-nums,
+time,
+.decision,
+.fc-metric-value,
+.fc-mono {
+  font-variant-numeric: tabular-nums;
+}
+
+.fc-mono {
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
